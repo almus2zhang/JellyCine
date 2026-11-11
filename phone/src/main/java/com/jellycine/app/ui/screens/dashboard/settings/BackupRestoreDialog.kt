@@ -89,6 +89,7 @@ fun BackupRestoreDialog(
     var oneYesStatusMessage by remember { mutableStateOf<String?>(null) }
     var oneYesLastSyncTime by remember { mutableLongStateOf(viewModel.oneYesPrefs.lastSyncTime) }
     var oneYesLastSyncVersion by remember { mutableIntStateOf(viewModel.oneYesPrefs.lastSyncVersion) }
+    var pendingComparisonData by remember { mutableStateOf<com.jellycine.app.backup.ConfigComparisonData?>(null) }
 
     // System File Save (CreateDocument) Launcher
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
@@ -810,6 +811,58 @@ fun BackupRestoreDialog(
                                 )
                             }
 
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Compare & Selective Pick Button
+                            FilledTonalButton(
+                                onClick = {
+                                    if (oneYesEmail.isBlank() || oneYesPassword.isBlank()) {
+                                        Toast.makeText(context, context.getString(R.string.oneyes_account_empty), Toast.LENGTH_SHORT).show()
+                                        return@FilledTonalButton
+                                    }
+                                    isOneYesLoading = true
+                                    oneYesStatusMessage = "正在拉取云端配置进行对比..."
+                                    scope.launch {
+                                        val remoteRes = viewModel.fetchRemoteOneYesPayload(
+                                            serverUrl = oneYesServerUrl,
+                                            email = oneYesEmail,
+                                            password = oneYesPassword,
+                                            remember = oneYesRememberPassword
+                                        )
+                                        isOneYesLoading = false
+                                        if (remoteRes.isSuccess) {
+                                            val (remotePayload, ver) = remoteRes.getOrThrow()
+                                            if (remotePayload == null) {
+                                                oneYesStatusMessage = context.getString(R.string.oneyes_pull_empty)
+                                                Toast.makeText(context, context.getString(R.string.oneyes_pull_empty), Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+                                            val localPayload = viewModel.getLocalConfigPayload()
+                                            val compData = viewModel.compareConfigWithRemote(remotePayload, localPayload, ver)
+                                            oneYesStatusMessage = "对比已就绪 (v$ver)"
+                                            pendingComparisonData = compData
+                                        } else {
+                                            val err = remoteRes.exceptionOrNull()?.message ?: "获取云端配置失败"
+                                            oneYesStatusMessage = "对比拉取失败: $err"
+                                            Toast.makeText(context, "拉取失败: $err", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                enabled = !isOneYesLoading,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.CompareArrows, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.oneyes_btn_compare),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                            }
+
                             // Secondary actions
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1081,6 +1134,40 @@ fun BackupRestoreDialog(
             dismissButton = {
                 TextButton(onClick = { pendingPreview = null }) {
                     Text("取消")
+                }
+            }
+        )
+    }
+
+    // OneYes Comparison & Selective Restore Dialog
+    pendingComparisonData?.let { comparisonData ->
+        OneYesComparisonDialog(
+            comparisonData = comparisonData,
+            onDismiss = { pendingComparisonData = null },
+            onApply = { selectedServerIds, selectedPreferenceKeys, applyActiveServer, pushAfterImport ->
+                scope.launch {
+                    val res = viewModel.applySelectiveConfiguration(
+                        remotePayload = comparisonData.remotePayload,
+                        selectedServerIds = selectedServerIds,
+                        selectedPreferenceKeys = selectedPreferenceKeys,
+                        applyActiveServer = applyActiveServer,
+                        pushAfterImport = pushAfterImport,
+                        serverUrl = oneYesServerUrl,
+                        email = oneYesEmail,
+                        password = oneYesPassword
+                    )
+                    pendingComparisonData = null
+                    if (res.isSuccess) {
+                        val r = res.getOrThrow()
+                        val msg = "成功恢复 ${r.serverCount} 个服务器与 ${r.preferenceCount} 项配置模块"
+                        oneYesStatusMessage = msg
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        onRestoreSuccess?.invoke()
+                        onDismiss()
+                    } else {
+                        val err = res.exceptionOrNull()?.message ?: "恢复失败"
+                        Toast.makeText(context, "按需恢复失败: $err", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         )

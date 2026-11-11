@@ -80,6 +80,44 @@ data class BackupPreview(
     val payload: ConfigBackupPayload
 )
 
+enum class ServerComparisonStatus {
+    CLOUD_ONLY,
+    DIFFERENT,
+    IDENTICAL
+}
+
+data class ServerComparisonItem(
+    val server: AuthRepository.SavedServer,
+    val token: String?,
+    val credential: CredentialBackup?,
+    val status: ServerComparisonStatus,
+    val localServer: AuthRepository.SavedServer? = null,
+    val diffDetails: List<String> = emptyList()
+)
+
+data class PreferenceComparisonItem(
+    val key: String,
+    val title: String,
+    val cloudCount: Int,
+    val localCount: Int,
+    val hasDiff: Boolean,
+    val diffSummary: String
+)
+
+data class ConfigComparisonData(
+    val remotePayload: ConfigBackupPayload,
+    val localPayload: ConfigBackupPayload,
+    val remoteVersion: Int,
+    val serverItems: List<ServerComparisonItem>,
+    val localOnlyServers: List<AuthRepository.SavedServer>,
+    val preferenceItems: List<PreferenceComparisonItem>
+)
+
+data class SelectiveApplyResult(
+    val serverCount: Int,
+    val preferenceCount: Int
+)
+
 class ConfigBackupManager(private val context: Context) {
 
     private val appContext = context.applicationContext
@@ -285,6 +323,178 @@ class ConfigBackupManager(private val context: Context) {
         val isFirstUpload: Boolean,
         val message: String
     )
+
+    fun compareWithRemote(
+        remotePayload: ConfigBackupPayload,
+        localPayload: ConfigBackupPayload,
+        remoteVersion: Int
+    ): ConfigComparisonData {
+        val localServerMap = localPayload.servers.associateBy { it.id }
+        val serverItems = remotePayload.servers.map { rs ->
+            val ls = localServerMap[rs.id]
+                ?: localPayload.servers.firstOrNull {
+                    (it.serverUrl.isNotBlank() && it.serverUrl == rs.serverUrl && it.username == rs.username) ||
+                    (!it.sourceUrl.isNullOrBlank() && it.sourceUrl == rs.sourceUrl && it.username == rs.username)
+                }
+            if (ls == null) {
+                ServerComparisonItem(
+                    server = rs,
+                    token = remotePayload.tokens[rs.id],
+                    credential = remotePayload.credentials[rs.id],
+                    status = ServerComparisonStatus.CLOUD_ONLY
+                )
+            } else {
+                val diffs = mutableListOf<String>()
+                if (rs.displayName != ls.displayName) {
+                    diffs.add("名称: \"${ls.displayName}\" -> \"${rs.displayName}\"")
+                }
+                if (rs.serverUrl != ls.serverUrl) {
+                    diffs.add("地址: \"${ls.serverUrl}\" -> \"${rs.serverUrl}\"")
+                }
+                if (rs.username != ls.username) {
+                    diffs.add("账号: \"${ls.username}\" -> \"${rs.username}\"")
+                }
+                val remoteToken = remotePayload.tokens[rs.id]
+                val localToken = localPayload.tokens[ls.id]
+                if (!remoteToken.isNullOrBlank() && remoteToken != localToken) {
+                    diffs.add("登录令牌与本地不一致 (云端包含新令牌)")
+                }
+                if (diffs.isNotEmpty()) {
+                    ServerComparisonItem(
+                        server = rs,
+                        token = remotePayload.tokens[rs.id],
+                        credential = remotePayload.credentials[rs.id],
+                        status = ServerComparisonStatus.DIFFERENT,
+                        localServer = ls,
+                        diffDetails = diffs
+                    )
+                } else {
+                    ServerComparisonItem(
+                        server = rs,
+                        token = remotePayload.tokens[rs.id],
+                        credential = remotePayload.credentials[rs.id],
+                        status = ServerComparisonStatus.IDENTICAL,
+                        localServer = ls
+                    )
+                }
+            }
+        }
+
+        val remoteServerIds = remotePayload.servers.map { it.id }.toSet()
+        val localOnlyServers = localPayload.servers.filter { it.id !in remoteServerIds }
+
+        fun comparePrefs(
+            key: String,
+            title: String,
+            remote: Map<String, String>,
+            local: Map<String, String>
+        ): PreferenceComparisonItem {
+            val cloudCount = remote.size
+            val localCount = local.size
+            val diffKeys = remote.filter { (k, v) -> local[k] != v }.keys
+            val hasDiff = diffKeys.isNotEmpty() || (cloudCount > 0 && cloudCount != localCount)
+            val summary = when {
+                cloudCount == 0 -> "云端未配置此模块"
+                !hasDiff -> "与本地完全一致 (共 $cloudCount 项)"
+                else -> "云端 $cloudCount 项，本地 $localCount 项 (${diffKeys.size} 项配置差异)"
+            }
+            return PreferenceComparisonItem(
+                key = key,
+                title = title,
+                cloudCount = cloudCount,
+                localCount = localCount,
+                hasDiff = hasDiff,
+                diffSummary = summary
+            )
+        }
+
+        val preferenceItems = listOf(
+            comparePrefs("player", "播放器偏好设置", remotePayload.playerPreferences, localPayload.playerPreferences),
+            comparePrefs("network", "网络与缓存偏好", remotePayload.networkPreferences, localPayload.networkPreferences),
+            comparePrefs("interface", "界面与外观偏好", remotePayload.interfacePreferences, localPayload.interfacePreferences),
+            comparePrefs("download", "下载与存储偏好", remotePayload.downloadPreferences, localPayload.downloadPreferences),
+            comparePrefs("seerr", "Seerr 媒体发现设置", remotePayload.seerrPreferences, localPayload.seerrPreferences)
+        )
+
+        return ConfigComparisonData(
+            remotePayload = remotePayload,
+            localPayload = localPayload,
+            remoteVersion = remoteVersion,
+            serverItems = serverItems,
+            localOnlyServers = localOnlyServers,
+            preferenceItems = preferenceItems
+        )
+    }
+
+    suspend fun applySelectiveBackup(
+        remotePayload: ConfigBackupPayload,
+        selectedServerIds: Set<String>,
+        selectedPreferenceKeys: Set<String>,
+        applyActiveServer: Boolean
+    ): Result<SelectiveApplyResult> = withContext(Dispatchers.IO) {
+        try {
+            var prefCount = 0
+
+            // 1. Restore selected preferences
+            if ("player" in selectedPreferenceKeys && remotePayload.playerPreferences.isNotEmpty()) {
+                val playerPrefs = appContext.getSharedPreferences("jellycine_player_prefs", Context.MODE_PRIVATE)
+                restorePreferences(playerPrefs, remotePayload.playerPreferences)
+                prefCount++
+            }
+            if ("interface" in selectedPreferenceKeys && remotePayload.interfacePreferences.isNotEmpty()) {
+                val interfacePrefs = appContext.getSharedPreferences("jellycine_download_prefs", Context.MODE_PRIVATE)
+                restorePreferences(interfacePrefs, remotePayload.interfacePreferences)
+                prefCount++
+            }
+            if ("network" in selectedPreferenceKeys && remotePayload.networkPreferences.isNotEmpty()) {
+                val networkPrefs = appContext.getSharedPreferences("network_preferences", Context.MODE_PRIVATE)
+                restorePreferences(networkPrefs, remotePayload.networkPreferences)
+                prefCount++
+            }
+            if ("download" in selectedPreferenceKeys && remotePayload.downloadPreferences.isNotEmpty()) {
+                val downloadPrefs = appContext.getSharedPreferences("download_preferences", Context.MODE_PRIVATE)
+                restorePreferences(downloadPrefs, remotePayload.downloadPreferences)
+                prefCount++
+            }
+            if ("seerr" in selectedPreferenceKeys && remotePayload.seerrPreferences.isNotEmpty()) {
+                val seerrPrefs = appContext.getSharedPreferences("seerr_prefs", Context.MODE_PRIVATE)
+                restorePreferences(seerrPrefs, remotePayload.seerrPreferences)
+                prefCount++
+            }
+
+            // 2. Restore tokens & credentials for selected servers
+            val selectedServers = remotePayload.servers.filter { it.id in selectedServerIds }
+            selectedServers.forEach { server ->
+                val token = remotePayload.tokens[server.id]
+                if (!token.isNullOrBlank()) {
+                    secureSessionStore.putToken(server.id, token)
+                }
+                val cred = remotePayload.credentials[server.id]
+                if (cred != null && cred.username.isNotBlank()) {
+                    secureSessionStore.saveCredentials(server.id, cred.username, cred.password)
+                    if (!server.sourceUrl.isNullOrBlank()) {
+                        secureSessionStore.saveCredentials(server.sourceUrl!!, cred.username, cred.password)
+                    }
+                }
+            }
+
+            // 3. Restore selected servers
+            if (selectedServers.isNotEmpty()) {
+                val preferredActiveId = if (applyActiveServer && !remotePayload.activeServerId.isNullOrBlank()) {
+                    remotePayload.activeServerId.takeIf { it in selectedServerIds }
+                } else null
+
+                authRepository.importSavedServers(
+                    newServers = selectedServers,
+                    preferredActiveServerId = preferredActiveId
+                ).getOrThrow()
+            }
+
+            Result.success(SelectiveApplyResult(selectedServers.size, prefCount))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun syncWithOneYes(
         client: OneYesClient,

@@ -803,6 +803,21 @@
     <string name="oneyes_pull_success">Configuration pulled from cloud successfully</string>
     <string name="auth_or_divider">OR</string>
     <string name="auth_btn_oneyes_sync">OneYes Cloud Sync / Restore</string>
+    <string name="oneyes_btn_compare">Compare &amp; Pick Items</string>
+    <string name="oneyes_compare_title">OneYes Config Compare &amp; Restore</string>
+    <string name="oneyes_compare_apply_btn">Restore Selected Items</string>
+    <string name="oneyes_status_cloud_only">Cloud New</string>
+    <string name="oneyes_status_different">Different</string>
+    <string name="oneyes_status_identical">Identical</string>
+    <string name="oneyes_status_local_only">Local Only</string>
+    <string name="oneyes_select_all">Select All</string>
+    <string name="oneyes_select_diff">Differences Only</string>
+    <string name="oneyes_select_none">Clear</string>
+    <string name="oneyes_section_servers">Cloud Servers</string>
+    <string name="oneyes_section_local_servers">Local Servers (Untouched)</string>
+    <string name="oneyes_section_prefs">Preference Modules</string>
+    <string name="oneyes_section_active_server">Default Active Server</string>
+    <string name="oneyes_sync_push_after_import">Push merged config to OneYes after import</string>
     <string name="auth_tooltip_cloud_sync">Cloud Sync &amp; Restore</string>
     <string name="settings_cloud_sync_short">Cloud Sync</string>
 </resources>

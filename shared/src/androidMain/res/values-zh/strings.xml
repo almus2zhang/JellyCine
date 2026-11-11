@@ -786,6 +786,21 @@
     <string name="oneyes_pull_success">配置成功从云端拉取并应用</string>
     <string name="auth_or_divider">或者</string>
     <string name="auth_btn_oneyes_sync">OneYes 云端同步 / 恢复配置</string>
+    <string name="oneyes_btn_compare">配置对比 / 按需取回</string>
+    <string name="oneyes_compare_title">OneYes 配置对比与按需恢复</string>
+    <string name="oneyes_compare_apply_btn">按需取回并应用</string>
+    <string name="oneyes_status_cloud_only">云端新增</string>
+    <string name="oneyes_status_different">存在差异</string>
+    <string name="oneyes_status_identical">与本地一致</string>
+    <string name="oneyes_status_local_only">仅本地</string>
+    <string name="oneyes_select_all">全选</string>
+    <string name="oneyes_select_diff">仅选新增与差异</string>
+    <string name="oneyes_select_none">清空</string>
+    <string name="oneyes_section_servers">云端服务器列表</string>
+    <string name="oneyes_section_local_servers">本地已有服务器 (不受影响)</string>
+    <string name="oneyes_section_prefs">应用与播放器偏好模块</string>
+    <string name="oneyes_section_active_server">默认首选服务器</string>
+    <string name="oneyes_sync_push_after_import">导入后自动回推合并配置到 OneYes 云端</string>
     <string name="auth_tooltip_cloud_sync">云端同步 / 备份恢复</string>
     <string name="settings_cloud_sync_short">云端同步</string>
 </resources>

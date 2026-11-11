@@ -692,4 +692,80 @@ class SettingsViewModel(
         }
         return Result.failure(result.exceptionOrNull() ?: Exception("连接失败"))
     }
+
+    suspend fun getLocalConfigPayload(): com.jellycine.app.backup.ConfigBackupPayload {
+        return backupManager.getLocalConfigPayload(includeCredentials = true)
+    }
+
+    fun compareConfigWithRemote(
+        remotePayload: com.jellycine.app.backup.ConfigBackupPayload,
+        localPayload: com.jellycine.app.backup.ConfigBackupPayload,
+        remoteVersion: Int
+    ): com.jellycine.app.backup.ConfigComparisonData {
+        return backupManager.compareWithRemote(remotePayload, localPayload, remoteVersion)
+    }
+
+    suspend fun fetchRemoteOneYesPayload(
+        serverUrl: String,
+        email: String,
+        password: String,
+        remember: Boolean
+    ): Result<Pair<com.jellycine.app.backup.ConfigBackupPayload?, Int>> {
+        val client = com.jellycine.app.backup.oneyes.OneYesClient(serverUrl, email, password)
+        val ensureRes = client.ensureAccount()
+        if (ensureRes.isFailure) {
+            return Result.failure(ensureRes.exceptionOrNull() ?: Exception("认证失败"))
+        }
+        if (remember) {
+            oneYesPrefs.savePassword(password)
+        } else {
+            oneYesPrefs.clearSavedPassword()
+        }
+        oneYesPrefs.serverUrl = serverUrl
+        oneYesPrefs.email = email
+        oneYesPrefs.rememberPassword = remember
+
+        val pullRes = client.pull()
+        if (pullRes.isFailure) {
+            return Result.failure(pullRes.exceptionOrNull() ?: Exception("拉取失败"))
+        }
+        val (remoteJson, ver) = pullRes.getOrThrow()
+        if (remoteJson.isNullOrBlank()) {
+            return Result.success(null to ver)
+        }
+        return try {
+            val payload = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<com.jellycine.app.backup.ConfigBackupPayload>(remoteJson)
+            Result.success(payload to ver)
+        } catch (e: Exception) {
+            Result.failure(Exception("解析云端配置失败: ${e.message}", e))
+        }
+    }
+
+    suspend fun applySelectiveConfiguration(
+        remotePayload: com.jellycine.app.backup.ConfigBackupPayload,
+        selectedServerIds: Set<String>,
+        selectedPreferenceKeys: Set<String>,
+        applyActiveServer: Boolean,
+        pushAfterImport: Boolean = false,
+        serverUrl: String = "",
+        email: String = "",
+        password: String = ""
+    ): Result<com.jellycine.app.backup.SelectiveApplyResult> {
+        val result = backupManager.applySelectiveBackup(
+            remotePayload = remotePayload,
+            selectedServerIds = selectedServerIds,
+            selectedPreferenceKeys = selectedPreferenceKeys,
+            applyActiveServer = applyActiveServer
+        )
+        if (result.isSuccess) {
+            loadPreferences()
+            loadNetworkPreferences()
+            reloadSeerrConnection()
+
+            if (pushAfterImport && serverUrl.isNotBlank() && email.isNotBlank() && password.isNotBlank()) {
+                pushToOneYes(serverUrl, email, password, remember = true)
+            }
+        }
+        return result
+    }
 }
