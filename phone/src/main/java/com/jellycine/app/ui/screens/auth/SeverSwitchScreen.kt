@@ -156,6 +156,7 @@ internal fun ServerSwitchDialogsHost(
     currentServerName: String?,
     currentServerUrl: String?,
     isSwitching: Boolean,
+    switchingServerId: String? = null,
     onAddServer: () -> Unit,
     onAddUser: (serverUrl: String, serverName: String?) -> Unit,
     onServerSelected: (AuthRepository.SavedServer, () -> Unit) -> Unit,
@@ -179,6 +180,7 @@ internal fun ServerSwitchDialogsHost(
             servers = savedServers,
             activeServerId = activeServerId,
             isSwitching = isSwitching,
+            switchingServerId = switchingServerId,
             showRemoveAction = showRemoveAction,
             dismissOnRequest = dismissServerDialogOnRequest,
             showCloseAction = showServerCloseAction,
@@ -205,6 +207,7 @@ internal fun ServerSwitchDialogsHost(
             activeServerId = activeServerId,
             serverName = state.userSwitchServerName,
             isSwitching = isSwitching,
+            switchingServerId = switchingServerId,
             showRemoveAction = showRemoveAction,
             dismissOnRequest = dismissUserDialogOnRequest,
             onDismiss = dismissUsers,
@@ -304,6 +307,7 @@ internal fun ServerSwitchDialog(
     servers: List<AuthRepository.SavedServer>,
     activeServerId: String?,
     isSwitching: Boolean,
+    switchingServerId: String? = null,
     showRemoveAction: Boolean = true,
     dismissOnRequest: Boolean = true,
     showCloseAction: Boolean = true,
@@ -384,6 +388,10 @@ internal fun ServerSwitchDialog(
                         val hasMultipleUsers = group.users.size > 1
                         val singleUser = group.users.firstOrNull()
                         val clickGroup = !isSwitching && (hasMultipleUsers || singleUser != null)
+                        val isThisGroupSwitching = isSwitching && (
+                            group.users.any { it.id == switchingServerId } ||
+                            (switchingServerId == null && group.activeUser != null)
+                        )
 
                         Row(
                             modifier = Modifier
@@ -444,7 +452,7 @@ internal fun ServerSwitchDialog(
                                 }
 
                                 when {
-                                    isSwitching && group.activeUser != null -> {
+                                    isThisGroupSwitching -> {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
@@ -623,6 +631,7 @@ internal fun UserSwitchDialog(
     activeServerId: String?,
     serverName: String?,
     isSwitching: Boolean,
+    switchingServerId: String? = null,
     showRemoveAction: Boolean = true,
     dismissOnRequest: Boolean = true,
     onDismiss: () -> Unit,
@@ -698,6 +707,7 @@ internal fun UserSwitchDialog(
                                         user = user,
                                         activeServerId = activeServerId,
                                         isSwitching = isSwitching,
+                                        switchingServerId = switchingServerId,
                                         showRemoveAction = showRemoveAction,
                                         onUserSelected = onUserSelected,
                                         onRequestRemoveUser = onRequestRemoveUser,
@@ -755,6 +765,7 @@ internal fun UserSwitchDialog(
                                     user = user,
                                     activeServerId = activeServerId,
                                     isSwitching = isSwitching,
+                                    switchingServerId = switchingServerId,
                                     showRemoveAction = showRemoveAction,
                                     onUserSelected = onUserSelected,
                                     onRequestRemoveUser = onRequestRemoveUser,
@@ -833,12 +844,16 @@ private fun WhoWatchingUserCard(
     user: AuthRepository.SavedServer,
     activeServerId: String?,
     isSwitching: Boolean,
+    switchingServerId: String? = null,
     showRemoveAction: Boolean,
     onUserSelected: (AuthRepository.SavedServer) -> Unit,
     onRequestRemoveUser: (AuthRepository.SavedServer) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isActiveUser = user.isActiveServer(activeServerId)
+    val isThisUserSwitching = isSwitching && (
+        user.id == switchingServerId || (switchingServerId == null && isActiveUser)
+    )
     val canSelect = !isSwitching
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -907,7 +922,7 @@ private fun WhoWatchingUserCard(
             contentAlignment = Alignment.Center
         ) {
             when {
-                isSwitching && isActiveUser -> {
+                isThisUserSwitching -> {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,

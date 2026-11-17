@@ -2037,6 +2037,7 @@ fun Dashboard(
         currentServerName = sessionSnapshot.serverName,
         currentServerUrl = sessionSnapshot.serverUrl,
         isSwitching = serverSwitchUiState.isBusy,
+        switchingServerId = serverSwitchUiState.switchingServerId,
         onAddServer = onAddServer,
         onAddUser = onAddUser,
         onServerSelected = { server, dismissDialog ->

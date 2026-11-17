@@ -377,6 +377,7 @@ fun Settings(
         currentServerName = uiState.serverName,
         currentServerUrl = uiState.serverUrl,
         isSwitching = serverSwitchUiState.isBusy,
+        switchingServerId = serverSwitchUiState.switchingServerId,
         onAddServer = onAddServer,
         onAddUser = onAddUser,
         onServerSelected = { server, dismissDialog ->

@@ -465,8 +465,28 @@ class AuthRepository(private val context: Context) {
                 }
             }
 
-            val accessToken = secureSessionStore.getToken(targetServer.id)
-                ?: return Result.failure(Exception(string(R.string.auth_error_saved_session_expired)))
+            var accessToken = secureSessionStore.getToken(targetServer.id)
+                ?: targetServer.sourceUrl?.let { secureSessionStore.getToken(it) }
+
+            if (accessToken.isNullOrBlank()) {
+                val credentials = secureSessionStore.getCredentials(targetServer.id)
+                    ?: targetServer.sourceUrl?.let { secureSessionStore.getCredentials(it) }
+                if (credentials != null && targetServer.serverUrl.isNotBlank()) {
+                    val authResult = authenticateUser(
+                        serverUrl = targetServer.serverUrl,
+                        username = credentials.first,
+                        password = credentials.second,
+                        sourceUrl = targetServer.sourceUrl
+                    )
+                    if (authResult.isSuccess) {
+                        accessToken = secureSessionStore.getToken(targetServer.id)
+                    }
+                }
+            }
+
+            if (accessToken.isNullOrBlank()) {
+                return Result.failure(Exception(string(R.string.auth_error_saved_session_expired)))
+            }
 
             val switchedServer = targetServer.copy(lastUsedAt = System.currentTimeMillis())
 

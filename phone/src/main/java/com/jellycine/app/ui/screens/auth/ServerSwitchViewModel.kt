@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 
 data class ServerSwitchUiState(
     val isSwitching: Boolean = false,
+    val switchingServerId: String? = null,
     val isRemoving: Boolean = false
 ) {
     val isBusy: Boolean get() = isSwitching || isRemoving
@@ -41,7 +42,8 @@ class ServerSwitchViewModel(application: Application) : AndroidViewModel(applica
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
-                isSwitching = true
+                isSwitching = true,
+                switchingServerId = serverId
             )
 
             val switchResult = try {
@@ -62,7 +64,8 @@ class ServerSwitchViewModel(application: Application) : AndroidViewModel(applica
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
-                        isSwitching = false
+                        isSwitching = false,
+                        switchingServerId = null
                     )
                     onSwitchFailed(error)
                 }

@@ -58,11 +58,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jellycine.app.ui.screens.auth.ServerSwitchDialogsHost
 import com.jellycine.app.ui.screens.auth.ServerSwitchViewModel
 import com.jellycine.app.ui.screens.auth.rememberServerSwitchDialogsState
 import com.jellycine.auth.AuthStateManager
+import com.jellycine.data.repository.AuthRepository
 import com.jellycine.data.repository.AuthRepositoryProvider
 import com.jellycine.shared.R
 import kotlinx.coroutines.delay
@@ -106,6 +108,7 @@ fun StartupConnectingScreen(
     var status by remember { mutableStateOf(ConnectionStatus.CONNECTING) }
     var statusMessage by remember { mutableStateOf("") }
     var connectionAttempt by remember { mutableIntStateOf(0) }
+    var pendingSwitchServer by remember { mutableStateOf<AuthRepository.SavedServer?>(null) }
     val scope = rememberCoroutineScope()
 
     val activeSavedServer = remember(sessionSnapshot.savedServers, sessionSnapshot.activeServerId) {
@@ -113,16 +116,17 @@ fun StartupConnectingScreen(
             ?: sessionSnapshot.savedServers.firstOrNull()
     }
 
-    val serverDisplayName = remember(activeSavedServer, sessionSnapshot) {
-        activeSavedServer?.displayName?.takeIf { it.isNotBlank() }
-            ?: sessionSnapshot.serverName?.takeIf { it.isNotBlank() }
-            ?: activeSavedServer?.sourceUrl?.takeIf { it.isNotBlank() }
-            ?: activeSavedServer?.serverUrl
-            ?: sessionSnapshot.serverUrl
+    val displayServer = pendingSwitchServer ?: activeSavedServer
+    val serverDisplayName = remember(displayServer, sessionSnapshot, pendingSwitchServer) {
+        displayServer?.displayName?.takeIf { it.isNotBlank() }
+            ?: (if (pendingSwitchServer != null) null else sessionSnapshot.serverName?.takeIf { it.isNotBlank() })
+            ?: displayServer?.sourceUrl?.takeIf { it.isNotBlank() }
+            ?: displayServer?.serverUrl
+            ?: (if (pendingSwitchServer != null) null else sessionSnapshot.serverUrl)
             ?: "Media Server"
     }
 
-    val rawUrl = activeSavedServer?.sourceUrl ?: activeSavedServer?.serverUrl ?: sessionSnapshot.serverUrl.orEmpty()
+    val rawUrl = displayServer?.sourceUrl ?: displayServer?.serverUrl ?: (if (pendingSwitchServer != null) "" else sessionSnapshot.serverUrl.orEmpty())
     val is301 = rawUrl.startsWith("301:", ignoreCase = true)
     val isTxt = rawUrl.startsWith("txt:", ignoreCase = true)
 
@@ -455,6 +459,7 @@ fun StartupConnectingScreen(
             currentServerName = sessionSnapshot.serverName,
             currentServerUrl = sessionSnapshot.serverUrl,
             isSwitching = serverSwitchUiState.isSwitching,
+            switchingServerId = serverSwitchUiState.switchingServerId,
             onAddServer = {
                 onNavigateToAuth()
             },
@@ -462,17 +467,32 @@ fun StartupConnectingScreen(
                 onNavigateToAuth()
             },
             onServerSelected = { selectedServer, onDismiss ->
+                pendingSwitchServer = selectedServer
+                status = ConnectionStatus.CONNECTING
+                statusMessage = if (selectedServer.sourceUrl?.startsWith("301:", ignoreCase = true) == true ||
+                    selectedServer.sourceUrl?.startsWith("txt:", ignoreCase = true) == true
+                ) resolvingText else defaultConnectingText
+
                 serverSwitchViewModel.switchServer(
                     serverId = selectedServer.id,
                     activeServerId = sessionSnapshot.activeServerId,
                     onSwitchComplete = {
+                        pendingSwitchServer = null
                         onDismiss()
                         connectionAttempt++
                     },
-                    onSwitchFailed = {
+                    onSwitchFailed = { error ->
+                        pendingSwitchServer = null
                         onDismiss()
                         status = ConnectionStatus.FAILED
                         statusMessage = failedText
+                        val errorDetail = error.message?.takeIf { it.isNotBlank() }
+                        val toastMessage = if (errorDetail != null) {
+                            "${context.getString(R.string.startup_connection_failed)}: $errorDetail"
+                        } else {
+                            context.getString(R.string.startup_connection_failed)
+                        }
+                        Toast.makeText(context, toastMessage, Toast.LENGTH_LONG).show()
                     }
                 )
             },

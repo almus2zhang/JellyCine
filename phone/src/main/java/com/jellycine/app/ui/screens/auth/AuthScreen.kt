@@ -191,6 +191,7 @@ fun AuthScreen(
                 currentServerName = selectedServerName,
                 currentServerUrl = selectedServerUrl,
                 isSwitching = serverSwitchUiState.isBusy,
+                switchingServerId = serverSwitchUiState.switchingServerId,
                 onOpenBackupRestore = {
                     backupRestoreInitialTab = 2
                     showBackupRestoreDialog = true

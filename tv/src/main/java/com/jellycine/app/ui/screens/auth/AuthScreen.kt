@@ -154,6 +154,7 @@ fun AuthScreen(
                 currentServerName = selectedServerName,
                 currentServerUrl = selectedServerUrl,
                 isSwitching = serverSwitchUiState.isBusy,
+                switchingServerId = serverSwitchUiState.switchingServerId,
                 onAddServer = onAddServer,
                 onAddUser = { restoredServerUrl, restoredServerName ->
                     selectedServerUrl = restoredServerUrl
