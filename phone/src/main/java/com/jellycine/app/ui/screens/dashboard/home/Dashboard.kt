@@ -1180,6 +1180,89 @@ fun Dashboard(
     val preferences = remember { Preferences(context) }
     val authRepository = remember { com.jellycine.data.repository.AuthRepositoryProvider.getInstance(context) }
     val scope = rememberCoroutineScope()
+    val playerPreferences = remember { PlayerPreferences(context) }
+    val castPlaybackState by CastController.playbackState.collectAsState()
+    var showCastPlaybackSheet by remember { mutableStateOf(false) }
+    var castPlaybackArtworkUrl by remember { mutableStateOf<String?>(null) }
+    var castPlaybackStreams by remember { mutableStateOf<List<MediaStream>>(emptyList()) }
+    var castPlaybackAudioStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var castPlaybackSubtitleStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var castTracks by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        CastController.ensureInitialized(context)
+    }
+
+    fun clearCastPlaybackState() {
+        castPlaybackArtworkUrl = null
+        castPlaybackStreams = emptyList()
+        castPlaybackAudioStreamIndex = null
+        castPlaybackSubtitleStreamIndex = null
+        castTracks = false
+    }
+
+    suspend fun prepareCastPlaybackState(castItemId: String) {
+        val playbackData = loadCastPlaybackData(
+            mediaRepository = mediaRepository,
+            playerPreferences = playerPreferences,
+            itemId = castItemId
+        )
+        castPlaybackArtworkUrl = playbackData.artworkUrl
+        castPlaybackStreams = playbackData.streams
+        castPlaybackAudioStreamIndex = playbackData.selectedAudioStreamIndex
+        castPlaybackSubtitleStreamIndex = playbackData.selectedSubtitleStreamIndex
+    }
+
+    val openCastPlayback: () -> Unit = {
+        showCastPlaybackSheet = true
+        val castItemId = castPlaybackState.currentItemId
+        if (!castItemId.isNullOrBlank()) {
+            scope.launch {
+                prepareCastPlaybackState(castItemId)
+            }
+        }
+    }
+
+    fun updateCastTracks(audioStreamIndex: Int?, subtitleStreamIndex: Int?) {
+        if (castTracks) return
+        val castItemId = castPlaybackState.currentItemId ?: return
+
+        scope.launch {
+            castTracks = true
+            try {
+                val castResult = CastController.updateTracks(
+                    context = context,
+                    mediaRepository = mediaRepository,
+                    itemId = castItemId,
+                    title = castPlaybackState.mediaTitle,
+                    subtitle = castPlaybackState.mediaSubtitle,
+                    itemType = null,
+                    artworkUrl = castPlaybackState.artworkUrl ?: castPlaybackArtworkUrl,
+                    positionMs = castPlaybackState.positionMs,
+                    audioStreamIndex = audioStreamIndex,
+                    subtitleStreamIndex = subtitleStreamIndex
+                )
+
+                if (castResult.isSuccess) {
+                    castPlaybackAudioStreamIndex = audioStreamIndex
+                    castPlaybackSubtitleStreamIndex = subtitleStreamIndex
+                    playerPreferences.setPreferredAudioStreamIndex(castItemId, audioStreamIndex)
+                    playerPreferences.setPreferredSubtitleStreamIndex(castItemId, subtitleStreamIndex)
+                }
+            } finally {
+                castTracks = false
+            }
+        }
+    }
+
+    LaunchedEffect(castPlaybackState.isConnected, castPlaybackState.isCastingMedia) {
+        if (showCastPlaybackSheet && !castPlaybackState.isConnected) {
+            showCastPlaybackSheet = false
+        }
+        if (!castPlaybackState.isConnected) {
+            clearCastPlaybackState()
+        }
+    }
     val serverSwitchViewModel: ServerSwitchViewModel = viewModel {
         ServerSwitchViewModel(context.applicationContext as android.app.Application)
     }
@@ -1832,6 +1915,7 @@ fun Dashboard(
                             onItemClick = onNavigateToDetail,
                             onLogout = onLogout,
                             onProfileClick = { showAccountOverview = true },
+                            onCastButtonClick = openCastPlayback,
                             onCategorySelected = { category ->
                                 selectedCategory = category
                             },
@@ -1851,6 +1935,7 @@ fun Dashboard(
                                 selectedCategory = category
                             },
                             onProfileClick = { showAccountOverview = true },
+                            onCastButtonClick = openCastPlayback,
                             onServerClick = serverSwitchDialogsState::openServers
                         )
                     }
@@ -2108,6 +2193,28 @@ fun Dashboard(
             )
         }
     )
+
+    if (showCastPlaybackSheet) {
+        CastPlayback(
+            castState = castPlaybackState,
+            streams = castPlaybackStreams,
+            fallbackArtworkUrl = castPlaybackArtworkUrl,
+            selectedAudioStreamIndex = castPlaybackAudioStreamIndex,
+            selectedSubtitleStreamIndex = castPlaybackSubtitleStreamIndex,
+            isTrackSelectionUpdating = castTracks,
+            onDismissRequest = { showCastPlaybackSheet = false },
+            onTogglePlayPause = { CastController.togglePlayPause(context) },
+            onStopCasting = { CastController.stopPlayback(context) },
+            onDisconnect = {
+                CastController.disconnect(context)
+                showCastPlaybackSheet = false
+            },
+            onSeekTo = { seekPosition -> CastController.seekTo(context, seekPosition) },
+            onTrackSelectionChanged = { audioStreamIndex, subtitleStreamIndex ->
+                updateCastTracks(audioStreamIndex, subtitleStreamIndex)
+            }
+        )
+    }
 }
 
 @Composable
@@ -2119,6 +2226,7 @@ private fun TopHeader(
     selectedCategory: String = HomeCategory.HOME,
     onCategorySelected: (String) -> Unit = {},
     onProfileClick: (() -> Unit)? = null,
+    onCastButtonClick: () -> Unit = {},
     onServerClick: (() -> Unit)? = null
 ) {
     BrandHeader(
@@ -2132,6 +2240,7 @@ private fun TopHeader(
         selectedCategory = selectedCategory,
         onCategorySelected = onCategorySelected,
         onProfileClick = onProfileClick,
+        onCastButtonClick = onCastButtonClick,
         onServerClick = onServerClick
     )
 }
@@ -2319,6 +2428,7 @@ private fun BrandHeader(
     selectedCategory: String = HomeCategory.HOME,
     onCategorySelected: (String) -> Unit = {},
     onProfileClick: (() -> Unit)? = null,
+    onCastButtonClick: () -> Unit = {},
     onServerClick: (() -> Unit)? = null
 ) {
     Row(
@@ -2338,91 +2448,6 @@ private fun BrandHeader(
 
         if (showUserIcon) {
             val context = LocalContext.current
-            val mediaRepository = remember { MediaRepositoryProvider.getInstance(context) }
-            val playerPreferences = remember { PlayerPreferences(context) }
-            val scope = rememberCoroutineScope()
-            val castPlaybackState by CastController.playbackState.collectAsState()
-            var showCastPlaybackSheet by remember { mutableStateOf(false) }
-            var castPlaybackArtworkUrl by remember { mutableStateOf<String?>(null) }
-            var castPlaybackStreams by remember { mutableStateOf<List<MediaStream>>(emptyList()) }
-            var castPlaybackAudioStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-            var castPlaybackSubtitleStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-            var castTracks by remember { mutableStateOf(false) }
-
-            LaunchedEffect(context) {
-                CastController.ensureInitialized(context)
-            }
-
-            fun clearCastPlaybackState() {
-                castPlaybackArtworkUrl = null
-                castPlaybackStreams = emptyList()
-                castPlaybackAudioStreamIndex = null
-                castPlaybackSubtitleStreamIndex = null
-                castTracks = false
-            }
-
-            suspend fun prepareCastPlaybackState(castItemId: String) {
-                val playbackData = loadCastPlaybackData(
-                    mediaRepository = mediaRepository,
-                    playerPreferences = playerPreferences,
-                    itemId = castItemId
-                )
-                castPlaybackArtworkUrl = playbackData.artworkUrl
-                castPlaybackStreams = playbackData.streams
-                castPlaybackAudioStreamIndex = playbackData.selectedAudioStreamIndex
-                castPlaybackSubtitleStreamIndex = playbackData.selectedSubtitleStreamIndex
-            }
-
-            fun openCastPlayback() {
-                showCastPlaybackSheet = true
-                val castItemId = castPlaybackState.currentItemId
-                if (castItemId.isNullOrBlank()) return
-                scope.launch {
-                    prepareCastPlaybackState(castItemId)
-                }
-            }
-
-            fun updateCastTracks(audioStreamIndex: Int?, subtitleStreamIndex: Int?) {
-                if (castTracks) return
-                val castItemId = castPlaybackState.currentItemId ?: return
-
-                scope.launch {
-                    castTracks = true
-                    try {
-                        val castResult = CastController.updateTracks(
-                            context = context,
-                            mediaRepository = mediaRepository,
-                            itemId = castItemId,
-                            title = castPlaybackState.mediaTitle,
-                            subtitle = castPlaybackState.mediaSubtitle,
-                            itemType = null,
-                            artworkUrl = castPlaybackState.artworkUrl ?: castPlaybackArtworkUrl,
-                            positionMs = castPlaybackState.positionMs,
-                            audioStreamIndex = audioStreamIndex,
-                            subtitleStreamIndex = subtitleStreamIndex
-                        )
-
-                        if (castResult.isSuccess) {
-                            castPlaybackAudioStreamIndex = audioStreamIndex
-                            castPlaybackSubtitleStreamIndex = subtitleStreamIndex
-                            playerPreferences.setPreferredAudioStreamIndex(castItemId, audioStreamIndex)
-                            playerPreferences.setPreferredSubtitleStreamIndex(castItemId, subtitleStreamIndex)
-                        }
-                    } finally {
-                        castTracks = false
-                    }
-                }
-            }
-
-            LaunchedEffect(castPlaybackState.isConnected, castPlaybackState.isCastingMedia) {
-                if (showCastPlaybackSheet && !castPlaybackState.isConnected) {
-                    showCastPlaybackSheet = false
-                }
-                if (!castPlaybackState.isConnected) {
-                    clearCastPlaybackState()
-                }
-            }
-
             val authRepository = remember { com.jellycine.data.repository.AuthRepositoryProvider.getInstance(context) }
             val sessionSnapshot by authRepository.observeActiveSession().collectAsState(
                 initial = authRepository.getActiveSessionSnapshot()
@@ -2448,7 +2473,7 @@ private fun BrandHeader(
                     )
                 }
                 ScreenCastButton(
-                    onConnectedClick = { openCastPlayback() },
+                    onConnectedClick = onCastButtonClick,
                     size = 34.dp
                 )
                 UserProfileAvatar(
@@ -2459,27 +2484,7 @@ private fun BrandHeader(
                 )
             }
 
-            if (showCastPlaybackSheet) {
-                CastPlayback(
-                    castState = castPlaybackState,
-                    streams = castPlaybackStreams,
-                    fallbackArtworkUrl = castPlaybackArtworkUrl,
-                    selectedAudioStreamIndex = castPlaybackAudioStreamIndex,
-                    selectedSubtitleStreamIndex = castPlaybackSubtitleStreamIndex,
-                    isTrackSelectionUpdating = castTracks,
-                    onDismissRequest = { showCastPlaybackSheet = false },
-                    onTogglePlayPause = { CastController.togglePlayPause(context) },
-                    onStopCasting = { CastController.stopPlayback(context) },
-                    onDisconnect = {
-                        CastController.disconnect(context)
-                        showCastPlaybackSheet = false
-                    },
-                    onSeekTo = { seekPosition -> CastController.seekTo(context, seekPosition) },
-                    onTrackSelectionChanged = { audioStreamIndex, subtitleStreamIndex ->
-                        updateCastTracks(audioStreamIndex, subtitleStreamIndex)
-                    }
-                )
-            }
+
         }
     }
 }
