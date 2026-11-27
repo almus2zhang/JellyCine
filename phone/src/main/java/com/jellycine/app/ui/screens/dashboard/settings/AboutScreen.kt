@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.jellycine.app.BuildConfig
 import com.jellycine.app.ota.OtaUpdateChecker
+import com.jellycine.app.ota.OtaUpdateManager
 import com.jellycine.shared.R
 import com.jellycine.shared.preferences.Preferences
 import kotlinx.coroutines.launch
@@ -100,59 +102,35 @@ fun AboutScreen(
     onBackPressed: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val preferences = remember { Preferences(context) }
     val otaChecker = remember { OtaUpdateChecker(context) }
+    val otaState by OtaUpdateManager.state.collectAsState()
+    val updateStatus = otaState.status
+    val isChecking = otaState.isChecking
+    val downloadProgress = otaState.downloadProgress
+    val isDownloading = otaState.isDownloading
 
-    var updateStatus by remember {
-        mutableStateOf<OtaUpdateChecker.UpdateStatus>(OtaUpdateChecker.UpdateStatus.NoUpdate)
-    }
-    var isChecking by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
-    var isDownloading by remember { mutableStateOf(false) }
-
-    // Auto-check for updates when entering the screen (skips if current version was ignored)
+    // Trigger check & silent download if not already checked or ready
     LaunchedEffect(Unit) {
-        isChecking = true
-        updateStatus = otaChecker.checkForUpdate(
-            checkIgnored = true,
-            ignoredVersionCode = preferences.getIgnoredOtaVersion()
-        )
-        isChecking = false
+        OtaUpdateManager.checkAndSilentDownload(context, forceCheck = false)
     }
 
     fun performCheck() {
-        scope.launch {
-            isChecking = true
-            updateStatus = otaChecker.checkForUpdate(
-                checkIgnored = false,
-                ignoredVersionCode = preferences.getIgnoredOtaVersion()
-            )
-            isChecking = false
-        }
+        OtaUpdateManager.checkAndSilentDownload(context, forceCheck = true)
     }
 
     fun performDownload(url: String) {
-        scope.launch {
-            isDownloading = true
-            downloadProgress = 0
-            val result = otaChecker.downloadApk(url) { progress ->
-                downloadProgress = progress
-            }
-            isDownloading = false
-            result.onSuccess { apkFile ->
-                updateStatus = OtaUpdateChecker.UpdateStatus.ReadyToInstall(apkFile)
-            }.onFailure { e ->
-                updateStatus = OtaUpdateChecker.UpdateStatus.Error(
-                    e.message ?: "Download failed"
-                )
-            }
-        }
+        val info = (updateStatus as? OtaUpdateChecker.UpdateStatus.UpdateAvailable)?.info
+            ?: otaState.versionInfo
+            ?: OtaUpdateChecker.OtaVersionInfo(
+                versionCode = 0,
+                versionName = "",
+                apkUrl = url
+            )
+        OtaUpdateManager.startDownload(context, info, silent = false)
     }
 
     fun performIgnore(versionCode: Int, versionName: String) {
-        preferences.setIgnoredOtaVersion(versionCode)
-        updateStatus = OtaUpdateChecker.UpdateStatus.NoUpdate
+        OtaUpdateManager.ignoreVersion(context, versionCode)
         Toast.makeText(
             context,
             context.getString(R.string.ota_version_ignored_toast, versionName),
@@ -161,9 +139,7 @@ fun AboutScreen(
     }
 
     fun performUnignore() {
-        preferences.clearIgnoredOtaVersion()
-        updateStatus = (updateStatus as? OtaUpdateChecker.UpdateStatus.UpdateAvailable)?.copy(isIgnored = false)
-            ?: OtaUpdateChecker.UpdateStatus.NoUpdate
+        OtaUpdateManager.unignoreVersion(context)
         Toast.makeText(
             context,
             context.getString(R.string.ota_version_unignored_toast),
@@ -172,7 +148,7 @@ fun AboutScreen(
     }
 
     fun performDismissInstall() {
-        updateStatus = OtaUpdateChecker.UpdateStatus.NoUpdate
+        OtaUpdateManager.dismissInstall()
     }
 
     Scaffold(

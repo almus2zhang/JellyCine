@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jellycine.app.ui.screens.auth.ProfileImageLoader
+import com.jellycine.app.ota.OtaUpdateChecker
+import com.jellycine.app.ota.OtaUpdateManager
 import com.jellycine.app.ui.screens.auth.ServerSwitchDialogsHost
 import com.jellycine.app.ui.screens.auth.ServerSwitchViewModel
 import com.jellycine.app.ui.screens.auth.rememberServerSwitchDialogsState
@@ -109,11 +112,23 @@ fun Settings(
                             contentDescription = stringResource(R.string.settings_language)
                         )
                     }
+                    val otaState by OtaUpdateManager.state.collectAsState()
+                    val hasReadyUpdate = otaState.status is OtaUpdateChecker.UpdateStatus.ReadyToInstall
                     IconButton(onClick = onNavigateToAbout) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = stringResource(R.string.cd_about_button)
-                        )
+                        Box {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = stringResource(R.string.cd_about_button)
+                            )
+                            if (hasReadyUpdate) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .background(Color(0xFF4FD06B), CircleShape)
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

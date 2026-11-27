@@ -27,6 +27,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import com.jellycine.app.locale.AppLanguageManager
+import com.jellycine.app.ota.OtaUpdateManager
 import com.jellycine.shared.ui.theme.JellyCineTheme
 import com.jellycine.app.ui.navigation.AppNavigation
 import com.jellycine.app.ui.splash.SplashScreen
@@ -59,6 +60,11 @@ class JellyCineActivity : ComponentActivity() {
         AppLanguageManager.applySavedLanguage(this)
         requestNotificationPermission()
         ShortcutPlaybackBridge.handleIntent(intent)
+        OtaUpdateManager.checkAndSilentDownload(
+            context = applicationContext,
+            forceCheck = false,
+            initialDelayMs = 2000L
+        )
 
         val firstComposeCommitted = AtomicBoolean(false)
         splashScreen.setKeepOnScreenCondition {
