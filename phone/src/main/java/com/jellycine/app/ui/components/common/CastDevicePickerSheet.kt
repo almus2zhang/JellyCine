@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import com.jellycine.shared.R
 import com.jellycine.app.cast.CastController
 import com.jellycine.app.cast.CastRouteEntry
+import com.jellycine.app.cast.CastRouteType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -239,7 +241,7 @@ private fun CastRouteListItem(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Cast,
+                    imageVector = if (route.routeType == CastRouteType.REMOTE_SESSION) Icons.Rounded.Tv else Icons.Rounded.Cast,
                     contentDescription = null,
                     tint = if (route.isSelected) Color(0xFF80F3C7) else Color.White.copy(alpha = 0.9f),
                     modifier = Modifier.size(16.dp)

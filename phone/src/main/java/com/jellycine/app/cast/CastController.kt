@@ -18,16 +18,29 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
 import com.jellycine.shared.R
 import com.jellycine.shared.util.image.imageTagFor
+import com.jellycine.data.model.AdminSessionInfo
 import com.jellycine.data.repository.MediaRepository
+import com.jellycine.data.repository.MediaRepositoryProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.coroutines.resume
+
+enum class CastRouteType {
+    CHROMECAST,
+    REMOTE_SESSION
+}
 
 data class CastPlaybackState(
     val isConnected: Boolean = false,
@@ -40,7 +53,10 @@ data class CastPlaybackState(
     val currentItemId: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val isRemoteSession: Boolean = false,
+    val remoteSessionId: String? = null,
+    val remoteClientName: String? = null
 )
 
 data class CastRouteEntry(
@@ -49,11 +65,17 @@ data class CastRouteEntry(
     val description: String?,
     val isSelected: Boolean,
     val isConnecting: Boolean,
-    val isEnabled: Boolean
+    val isEnabled: Boolean,
+    val routeType: CastRouteType = CastRouteType.CHROMECAST,
+    val clientName: String? = null,
+    val userName: String? = null
 )
 
 object CastController {
     private const val CAST_TRACK_SELECTION_BITRATE = 80_000_000
+    private const val REMOTE_SESSION_ID_PREFIX = "remote_session:"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playbackState = MutableStateFlow(CastPlaybackState())
     val playbackState: StateFlow<CastPlaybackState> = _playbackState.asStateFlow()
@@ -66,6 +88,12 @@ object CastController {
     private var routeSelector: MediaRouteSelector? = null
     private var isRouteCallbackRegistered = false
     private var initialized = false
+    private var googleCastInitFailed = false
+
+    private var remoteSessions: List<AdminSessionInfo> = emptyList()
+    private var activeRemoteSessionId: String? = null
+    private var remoteDiscoveryJob: Job? = null
+    private var remotePollingJob: Job? = null
 
     private val remoteMediaCallback = object : RemoteMediaClient.Callback() {
         override fun onStatusUpdated() = publishState()
@@ -87,6 +115,7 @@ object CastController {
         override fun onSessionStarting(session: CastSession) = publishState()
 
         override fun onSessionStarted(session: CastSession, sessionId: String) {
+            stopRemoteSessionInternal(resetState = false)
             attachRemoteClient(session.remoteMediaClient)
             publishState()
         }
@@ -133,8 +162,8 @@ object CastController {
             return
         }
 
+        val appContext = context.applicationContext
         runCatching {
-            val appContext = context.applicationContext
             val activeCastContext = CastContext.getSharedInstance(appContext)
             val activeSessionManager = activeCastContext.sessionManager
             val receiverAppId = appContext.getString(R.string.cast_receiver_app_id)
@@ -151,27 +180,21 @@ object CastController {
                 CastSession::class.java
             )
             attachRemoteClient(activeSessionManager.currentCastSession?.remoteMediaClient)
-            initialized = true
-        }.onFailure { throwable ->
-            _playbackState.update { state ->
-                state.copy(
-                    isConnected = false,
-                    isCastingMedia = false,
-                    lastError = throwable.message
-                )
-            }
-            _availableRoutes.value = emptyList()
-            return
+            googleCastInitFailed = false
+        }.onFailure {
+            googleCastInitFailed = true
         }
 
+        initialized = true
         publishState()
     }
 
     fun startRouteDiscovery(context: Context) {
         ensureInitialized(context)
-        val router = mediaRouter ?: return
-        val selector = routeSelector ?: return
-        if (!isRouteCallbackRegistered) {
+        val appContext = context.applicationContext
+        val router = mediaRouter
+        val selector = routeSelector
+        if (router != null && selector != null && !isRouteCallbackRegistered) {
             router.addCallback(
                 selector,
                 mediaRouterCallback,
@@ -179,10 +202,19 @@ object CastController {
             )
             isRouteCallbackRegistered = true
         }
+        remoteDiscoveryJob?.cancel()
+        remoteDiscoveryJob = scope.launch {
+            while (isActive) {
+                refreshRemoteSessions(appContext)
+                delay(3000L)
+            }
+        }
         publishAvailableRoutes()
     }
 
     fun stopRouteDiscovery() {
+        remoteDiscoveryJob?.cancel()
+        remoteDiscoveryJob = null
         val router = mediaRouter ?: return
         if (isRouteCallbackRegistered) {
             router.removeCallback(mediaRouterCallback)
@@ -190,8 +222,43 @@ object CastController {
         }
     }
 
+    private suspend fun refreshRemoteSessions(context: Context) {
+        val repo = MediaRepositoryProvider.getInstance(context)
+        val result = withContext(Dispatchers.IO) {
+            repo.getControllableSessions()
+        }
+        result.onSuccess { sessions ->
+            remoteSessions = sessions
+            val currentId = activeRemoteSessionId
+            if (currentId != null) {
+                val activeSession = sessions.firstOrNull { it.id == currentId }
+                if (activeSession != null) {
+                    publishRemoteSessionState(activeSession)
+                }
+            }
+            publishAvailableRoutes()
+        }
+    }
+
     fun connectToRoute(context: Context, routeId: String): Result<Unit> {
         ensureInitialized(context)
+        val appContext = context.applicationContext
+
+        if (routeId.startsWith(REMOTE_SESSION_ID_PREFIX)) {
+            val sessionId = routeId.removePrefix(REMOTE_SESSION_ID_PREFIX)
+            val targetSession = remoteSessions.firstOrNull { it.id == sessionId }
+                ?: return Result.failure(IllegalArgumentException("Remote session not found"))
+
+            sessionManager?.endCurrentSession(true)
+            activeRemoteSessionId = sessionId
+            publishRemoteSessionState(targetSession)
+            startRemotePolling(appContext)
+            publishAvailableRoutes()
+            return Result.success(Unit)
+        }
+
+        stopRemoteSessionInternal(resetState = activeRemoteSessionId != null)
+
         val router = mediaRouter ?: return Result.failure(IllegalStateException("Media router unavailable"))
         val route = router.routes.firstOrNull { it.id == routeId }
             ?: return Result.failure(IllegalArgumentException("Route not found"))
@@ -212,6 +279,93 @@ object CastController {
         return result
     }
 
+    private fun startRemotePolling(context: Context) {
+        remotePollingJob?.cancel()
+        remotePollingJob = scope.launch {
+            var tickCount = 0
+            var missedCount = 0
+            val repo = MediaRepositoryProvider.getInstance(context)
+            while (isActive && activeRemoteSessionId != null) {
+                delay(500L)
+                tickCount += 1
+
+                val currentState = _playbackState.value
+                if (currentState.isRemoteSession && currentState.isCastingMedia && currentState.isPlaying) {
+                    _playbackState.update { state ->
+                        val nextPos = state.positionMs + 500L
+                        val clamped = if (state.durationMs > 0L) nextPos.coerceAtMost(state.durationMs) else nextPos
+                        state.copy(positionMs = clamped)
+                    }
+                }
+
+                if (tickCount % 3 == 0) {
+                    val targetId = activeRemoteSessionId ?: break
+                    val result = withContext(Dispatchers.IO) {
+                        repo.getControllableSessions()
+                    }
+                    result.onSuccess { sessions ->
+                        remoteSessions = sessions
+                        val activeSession = sessions.firstOrNull { it.id == targetId }
+                        if (activeSession != null) {
+                            missedCount = 0
+                            publishRemoteSessionState(activeSession)
+                        } else {
+                            missedCount += 1
+                            if (missedCount >= 4) {
+                                stopRemoteSessionInternal(resetState = true)
+                                publishAvailableRoutes()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopRemoteSessionInternal(resetState: Boolean) {
+        remotePollingJob?.cancel()
+        remotePollingJob = null
+        activeRemoteSessionId = null
+        if (resetState) {
+            _playbackState.update {
+                CastPlaybackState()
+            }
+        }
+    }
+
+    private fun publishRemoteSessionState(session: AdminSessionInfo) {
+        val nowPlaying = session.nowPlayingItem
+        val playState = session.playState
+        val hasMedia = nowPlaying != null
+        val isPlaying = hasMedia && (playState?.isPaused != true)
+        val positionMs = (playState?.positionTicks ?: 0L).coerceAtLeast(0L) / 10_000L
+        val durationMs = (nowPlaying?.runTimeTicks ?: 0L).coerceAtLeast(0L) / 10_000L
+        val deviceName = session.deviceName?.takeIf { it.isNotBlank() }
+            ?: session.client?.takeIf { it.isNotBlank() }
+            ?: "Remote Device"
+
+        _playbackState.update { previous ->
+            val itemId = nowPlaying?.id ?: if (hasMedia) previous.currentItemId else null
+            val keepArtwork = itemId != null && itemId == previous.currentItemId
+            previous.copy(
+                isConnected = true,
+                isCastingMedia = hasMedia,
+                isPlaying = isPlaying,
+                deviceName = deviceName,
+                mediaTitle = nowPlaying?.name ?: if (hasMedia) previous.mediaTitle else null,
+                mediaSubtitle = nowPlaying?.seriesName ?: if (hasMedia) previous.mediaSubtitle else null,
+                artworkUrl = if (keepArtwork) previous.artworkUrl else null,
+                currentItemId = itemId,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                lastError = null,
+                isRemoteSession = true,
+                remoteSessionId = session.id,
+                remoteClientName = session.client
+            )
+        }
+    }
+
     suspend fun castItem(
         context: Context,
         mediaRepository: MediaRepository,
@@ -225,6 +379,45 @@ object CastController {
         subtitleStreamIndex: Int? = null
     ): Result<Unit> {
         ensureInitialized(context)
+
+        val remoteId = activeRemoteSessionId
+        if (remoteId != null) {
+            val result = withContext(Dispatchers.IO) {
+                mediaRepository.playOnRemoteSession(
+                    sessionId = remoteId,
+                    itemId = itemId,
+                    startPositionMs = startPositionMs,
+                    audioStreamIndex = audioStreamIndex,
+                    subtitleStreamIndex = subtitleStreamIndex
+                )
+            }
+            return result.fold(
+                onSuccess = {
+                    _playbackState.update { state ->
+                        state.copy(
+                            isConnected = true,
+                            isCastingMedia = true,
+                            isPlaying = true,
+                            mediaTitle = title?.takeIf { it.isNotBlank() } ?: state.mediaTitle,
+                            mediaSubtitle = subtitle?.takeIf { it.isNotBlank() },
+                            artworkUrl = artworkUrl ?: state.artworkUrl,
+                            currentItemId = itemId,
+                            positionMs = startPositionMs.coerceAtLeast(0L),
+                            lastError = null
+                        )
+                    }
+                    scope.launch {
+                        delay(900L)
+                        refreshRemoteSessions(context.applicationContext)
+                    }
+                    Result.success(Unit)
+                },
+                onFailure = { error ->
+                    _playbackState.update { state -> state.copy(lastError = error.message) }
+                    Result.failure(error)
+                }
+            )
+        }
 
         val castSession = sessionManager?.currentCastSession
         if (castSession?.isConnected != true) {
@@ -256,8 +449,63 @@ object CastController {
         }
     }
 
+    suspend fun updateTracks(
+        context: Context,
+        mediaRepository: MediaRepository,
+        itemId: String,
+        title: String?,
+        subtitle: String?,
+        itemType: String?,
+        artworkUrl: String?,
+        positionMs: Long,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?
+    ): Result<Unit> {
+        val remoteId = activeRemoteSessionId
+        if (remoteId != null) {
+            val audioResult = if (audioStreamIndex != null) {
+                withContext(Dispatchers.IO) {
+                    mediaRepository.setRemoteAudioStreamIndex(remoteId, audioStreamIndex)
+                }
+            } else Result.success(Unit)
+
+            val subtitleResult = withContext(Dispatchers.IO) {
+                mediaRepository.setRemoteSubtitleStreamIndex(remoteId, subtitleStreamIndex ?: -1)
+            }
+
+            if (audioResult.isFailure) return audioResult
+            if (subtitleResult.isFailure) return subtitleResult
+            return Result.success(Unit)
+        }
+
+        return castItem(
+            context = context,
+            mediaRepository = mediaRepository,
+            itemId = itemId,
+            title = title,
+            subtitle = subtitle,
+            itemType = itemType,
+            artworkUrl = artworkUrl,
+            startPositionMs = positionMs,
+            audioStreamIndex = audioStreamIndex,
+            subtitleStreamIndex = subtitleStreamIndex
+        )
+    }
+
     fun togglePlayPause(context: Context) {
         ensureInitialized(context)
+        val remoteId = activeRemoteSessionId
+        if (remoteId != null) {
+            val currentlyPlaying = _playbackState.value.isPlaying
+            val command = if (currentlyPlaying) "Pause" else "Unpause"
+            _playbackState.update { it.copy(isPlaying = !currentlyPlaying) }
+            val repo = MediaRepositoryProvider.getInstance(context.applicationContext)
+            scope.launch(Dispatchers.IO) {
+                repo.sendRemotePlaystateCommand(remoteId, command)
+            }
+            return
+        }
+
         val client = getRemoteMediaClient() ?: return
         val playerState = client.mediaStatus?.playerState ?: MediaStatus.PLAYER_STATE_IDLE
         if (playerState == MediaStatus.PLAYER_STATE_PLAYING || playerState == MediaStatus.PLAYER_STATE_BUFFERING) {
@@ -269,10 +517,21 @@ object CastController {
 
     fun seekTo(context: Context, positionMs: Long) {
         ensureInitialized(context)
+        val clamped = positionMs.coerceAtLeast(0L)
+        val remoteId = activeRemoteSessionId
+        if (remoteId != null) {
+            _playbackState.update { it.copy(positionMs = clamped) }
+            val repo = MediaRepositoryProvider.getInstance(context.applicationContext)
+            scope.launch(Dispatchers.IO) {
+                repo.sendRemotePlaystateCommand(remoteId, "Seek", seekPositionMs = clamped)
+            }
+            return
+        }
+
         val client = getRemoteMediaClient() ?: return
         client.seek(
             MediaSeekOptions.Builder()
-                .setPosition(positionMs.coerceAtLeast(0L))
+                .setPosition(clamped)
                 .setResumeState(MediaSeekOptions.RESUME_STATE_UNCHANGED)
                 .build()
         )
@@ -280,12 +539,34 @@ object CastController {
 
     fun stopPlayback(context: Context) {
         ensureInitialized(context)
+        val remoteId = activeRemoteSessionId
+        if (remoteId != null) {
+            _playbackState.update {
+                it.copy(
+                    isCastingMedia = false,
+                    isPlaying = false,
+                    positionMs = 0L,
+                    durationMs = 0L
+                )
+            }
+            val repo = MediaRepositoryProvider.getInstance(context.applicationContext)
+            scope.launch(Dispatchers.IO) {
+                repo.sendRemotePlaystateCommand(remoteId, "Stop")
+            }
+            return
+        }
+
         getRemoteMediaClient()?.stop()
         publishState()
     }
 
     fun disconnect(context: Context) {
         ensureInitialized(context)
+        if (activeRemoteSessionId != null) {
+            stopRemoteSessionInternal(resetState = true)
+            publishAvailableRoutes()
+            return
+        }
         sessionManager?.endCurrentSession(true)
         publishState()
     }
@@ -441,6 +722,9 @@ object CastController {
     private fun publishState(error: String? = null) {
         val session = sessionManager?.currentCastSession
         val connected = session?.isConnected == true
+        if (!connected && activeRemoteSessionId != null) {
+            return
+        }
         val client = session?.remoteMediaClient ?: remoteMediaClient
         val status = client?.mediaStatus
         val mediaInfo = status?.mediaInfo
@@ -495,8 +779,31 @@ object CastController {
     }
 
     private fun publishAvailableRoutes() {
+        val currentRemoteId = activeRemoteSessionId
+        val remoteEntries = remoteSessions.mapNotNull { session ->
+            val sessionId = session.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val deviceName = session.deviceName?.takeIf { it.isNotBlank() }
+                ?: session.client?.takeIf { it.isNotBlank() }
+                ?: "Remote Device"
+            val descParts = listOfNotNull(
+                session.client?.takeIf { it.isNotBlank() },
+                session.userName?.takeIf { it.isNotBlank() }
+            )
+            CastRouteEntry(
+                id = "$REMOTE_SESSION_ID_PREFIX$sessionId",
+                name = deviceName,
+                description = descParts.joinToString(" · ").ifBlank { null },
+                isSelected = currentRemoteId == sessionId,
+                isConnecting = false,
+                isEnabled = true,
+                routeType = CastRouteType.REMOTE_SESSION,
+                clientName = session.client,
+                userName = session.userName
+            )
+        }
+
         val selector = routeSelector
-        val routes = mediaRouter
+        val chromecastEntries = mediaRouter
             ?.routes
             .orEmpty()
             .filter { route ->
@@ -509,13 +816,17 @@ object CastController {
                     id = route.id,
                     name = route.name?.toString().orEmpty(),
                     description = route.description?.toString(),
-                    isSelected = route.isSelected,
+                    isSelected = route.isSelected && currentRemoteId == null,
                     isConnecting = route.isConnecting || route.connectionState == MediaRouter.RouteInfo.CONNECTION_STATE_CONNECTING,
-                    isEnabled = route.isEnabled
+                    isEnabled = route.isEnabled,
+                    routeType = CastRouteType.CHROMECAST
                 )
             }
+
+        val routes = (remoteEntries + chromecastEntries)
             .sortedWith(
                 compareByDescending<CastRouteEntry> { it.isSelected }
+                    .thenByDescending { it.routeType == CastRouteType.REMOTE_SESSION }
                     .thenByDescending { it.isEnabled }
                     .thenBy { it.name.lowercase() }
             )

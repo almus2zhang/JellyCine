@@ -15,6 +15,7 @@ import com.jellycine.data.model.QuickConnectResult
 import com.jellycine.data.model.QueryResult
 import com.jellycine.data.model.RecommendationDto
 import com.jellycine.data.model.AdminSessionInfo
+import com.jellycine.data.model.RemoteSessionCommandRequest
 import com.jellycine.data.model.ServerInfo
 import com.jellycine.data.model.SystemInfoFull
 import com.jellycine.data.model.UserDto
@@ -462,6 +463,57 @@ internal class MediaServerApiClient(
                 "_" to currentTimeMillis()
             )
         )
+
+    override suspend fun getControllableSessions(userId: String): ApiResponse<List<AdminSessionInfo>> =
+        get(
+            endpoint = "Sessions",
+            queryParameters = listOf(
+                "ControllableByUserId" to userId,
+                "ActiveWithinSeconds" to 960,
+                "_" to currentTimeMillis()
+            )
+        )
+
+    override suspend fun playOnRemoteSession(
+        sessionId: String,
+        itemIds: String,
+        playCommand: String,
+        startPositionTicks: Long?,
+        mediaSourceId: String?,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?
+    ): ApiResponse<Unit> = execute(
+        method = HttpMethod.Post,
+        endpoint = "Sessions/$sessionId/Playing",
+        queryParameters = listOf(
+            "ItemIds" to itemIds,
+            "PlayCommand" to playCommand,
+            "StartPositionTicks" to startPositionTicks,
+            "MediaSourceId" to mediaSourceId,
+            "AudioStreamIndex" to audioStreamIndex,
+            "SubtitleStreamIndex" to subtitleStreamIndex
+        )
+    )
+
+    override suspend fun sendRemotePlaystateCommand(
+        sessionId: String,
+        command: String,
+        seekPositionTicks: Long?
+    ): ApiResponse<Unit> = execute(
+        method = HttpMethod.Post,
+        endpoint = "Sessions/$sessionId/Playing/$command",
+        queryParameters = listOf(
+            "SeekPositionTicks" to seekPositionTicks
+        )
+    )
+
+    override suspend fun sendRemoteGeneralCommand(
+        sessionId: String,
+        request: RemoteSessionCommandRequest
+    ): ApiResponse<Unit> = post(
+        endpoint = "Sessions/$sessionId/Command",
+        requestBody = request
+    )
 
     override suspend fun getActivityLog(
         startIndex: Int?,

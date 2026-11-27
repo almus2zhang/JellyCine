@@ -207,7 +207,7 @@ fun DetailScreenContainer(
         scope.launch {
             castTracks = true
             try {
-                val castResult = CastController.castItem(
+                val castResult = CastController.updateTracks(
                     context = context,
                     mediaRepository = mediaRepository,
                     itemId = castItemId,
@@ -215,7 +215,7 @@ fun DetailScreenContainer(
                     subtitle = metadataItem?.seriesName ?: castPlaybackState.mediaSubtitle,
                     itemType = metadataItem?.type,
                     artworkUrl = castPlaybackState.artworkUrl ?: castDisplayArtworkUrl,
-                    startPositionMs = castPlaybackState.positionMs,
+                    positionMs = castPlaybackState.positionMs,
                     audioStreamIndex = audioStreamIndex,
                     subtitleStreamIndex = subtitleStreamIndex
                 )

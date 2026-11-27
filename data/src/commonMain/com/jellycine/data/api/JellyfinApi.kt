@@ -14,6 +14,7 @@ import com.jellycine.data.model.QuickConnectDto
 import com.jellycine.data.model.QuickConnectResult
 import com.jellycine.data.model.QueryResult
 import com.jellycine.data.model.AdminSessionInfo
+import com.jellycine.data.model.RemoteSessionCommandRequest
 import com.jellycine.data.model.ServerInfo
 import com.jellycine.data.model.SystemInfoFull
 import com.jellycine.data.model.UserDto
@@ -233,6 +234,29 @@ interface MediaServerApi {
     suspend fun getSystemInfo(): ApiResponse<SystemInfoFull>
 
     suspend fun getActiveSessions(): ApiResponse<List<AdminSessionInfo>>
+
+    suspend fun getControllableSessions(userId: String): ApiResponse<List<AdminSessionInfo>>
+
+    suspend fun playOnRemoteSession(
+        sessionId: String,
+        itemIds: String,
+        playCommand: String = "PlayNow",
+        startPositionTicks: Long? = null,
+        mediaSourceId: String? = null,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null
+    ): ApiResponse<Unit>
+
+    suspend fun sendRemotePlaystateCommand(
+        sessionId: String,
+        command: String,
+        seekPositionTicks: Long? = null
+    ): ApiResponse<Unit>
+
+    suspend fun sendRemoteGeneralCommand(
+        sessionId: String,
+        request: RemoteSessionCommandRequest
+    ): ApiResponse<Unit>
 
     suspend fun getActivityLog(
         startIndex: Int? = null,

@@ -29,6 +29,7 @@ import com.jellycine.data.model.RecommendationDto
 import com.jellycine.data.model.SearchMediaType
 import com.jellycine.data.model.ActivityLogResult
 import com.jellycine.data.model.AdminSessionInfo
+import com.jellycine.data.model.RemoteSessionCommandRequest
 import com.jellycine.data.model.SeerrItemIds
 import com.jellycine.data.model.SystemInfoFull
 import com.jellycine.data.model.UserDto
@@ -2477,6 +2478,142 @@ class MediaRepository(private val context: Context) {
                         statusCode = response.code(),
                         statusMessage = response.message(),
                         message = "Failed to fetch sessions: ${response.code()}"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getControllableSessions(): Result<List<AdminSessionInfo>> {
+        return try {
+            val api = getApi() ?: return Result.failure(Exception(string(R.string.data_error_api_not_available)))
+            val userId = getUserId() ?: return Result.failure(Exception(string(R.string.data_error_user_id_not_available)))
+            val currentDeviceId = NetworkModule.getClientDeviceId()
+            val response = api.getControllableSessions(userId)
+            if (response.isSuccessful && response.body() != null) {
+                val filtered = response.body()!!.filter { session ->
+                    val idValid = !session.id.isNullOrBlank()
+                    val notSelf = currentDeviceId.isBlank() || session.deviceId != currentDeviceId
+                    val canControl = session.supportsRemoteControl != false
+                    idValid && notSelf && canControl
+                }
+                Result.success(filtered)
+            } else {
+                Result.failure(
+                    HttpStatusException(
+                        statusCode = response.code(),
+                        statusMessage = response.message(),
+                        message = "Failed to fetch controllable sessions: ${response.code()}"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun playOnRemoteSession(
+        sessionId: String,
+        itemId: String,
+        startPositionMs: Long = 0L,
+        mediaSourceId: String? = null,
+        audioStreamIndex: Int? = null,
+        subtitleStreamIndex: Int? = null
+    ): Result<Unit> {
+        return try {
+            val api = getApi() ?: return Result.failure(Exception(string(R.string.data_error_api_not_available)))
+            val startTicks = if (startPositionMs > 0L) startPositionMs * 10_000L else null
+            val response = api.playOnRemoteSession(
+                sessionId = sessionId,
+                itemIds = itemId,
+                playCommand = "PlayNow",
+                startPositionTicks = startTicks,
+                mediaSourceId = mediaSourceId,
+                audioStreamIndex = audioStreamIndex,
+                subtitleStreamIndex = subtitleStreamIndex
+            )
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(
+                    HttpStatusException(
+                        statusCode = response.code(),
+                        statusMessage = response.message(),
+                        message = "Failed to play on remote session: ${response.code()}"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendRemotePlaystateCommand(
+        sessionId: String,
+        command: String,
+        seekPositionMs: Long? = null
+    ): Result<Unit> {
+        return try {
+            val api = getApi() ?: return Result.failure(Exception(string(R.string.data_error_api_not_available)))
+            val seekTicks = seekPositionMs?.let { it.coerceAtLeast(0L) * 10_000L }
+            val response = api.sendRemotePlaystateCommand(
+                sessionId = sessionId,
+                command = command,
+                seekPositionTicks = seekTicks
+            )
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(
+                    HttpStatusException(
+                        statusCode = response.code(),
+                        statusMessage = response.message(),
+                        message = "Failed to send command $command: ${response.code()}"
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setRemoteAudioStreamIndex(sessionId: String, index: Int): Result<Unit> {
+        return sendRemoteGeneralCommand(
+            sessionId = sessionId,
+            name = "SetAudioStreamIndex",
+            arguments = mapOf("Index" to index.toString())
+        )
+    }
+
+    suspend fun setRemoteSubtitleStreamIndex(sessionId: String, index: Int): Result<Unit> {
+        return sendRemoteGeneralCommand(
+            sessionId = sessionId,
+            name = "SetSubtitleStreamIndex",
+            arguments = mapOf("Index" to index.toString())
+        )
+    }
+
+    private suspend fun sendRemoteGeneralCommand(
+        sessionId: String,
+        name: String,
+        arguments: Map<String, String> = emptyMap()
+    ): Result<Unit> {
+        return try {
+            val api = getApi() ?: return Result.failure(Exception(string(R.string.data_error_api_not_available)))
+            val response = api.sendRemoteGeneralCommand(
+                sessionId = sessionId,
+                request = RemoteSessionCommandRequest(name = name, arguments = arguments)
+            )
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(
+                    HttpStatusException(
+                        statusCode = response.code(),
+                        statusMessage = response.message(),
+                        message = "Failed to send remote command $name: ${response.code()}"
                     )
                 )
             }

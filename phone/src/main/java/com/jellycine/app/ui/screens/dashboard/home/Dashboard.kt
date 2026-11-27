@@ -2389,7 +2389,7 @@ private fun BrandHeader(
                 scope.launch {
                     castTracks = true
                     try {
-                        val castResult = CastController.castItem(
+                        val castResult = CastController.updateTracks(
                             context = context,
                             mediaRepository = mediaRepository,
                             itemId = castItemId,
@@ -2397,7 +2397,7 @@ private fun BrandHeader(
                             subtitle = castPlaybackState.mediaSubtitle,
                             itemType = null,
                             artworkUrl = castPlaybackState.artworkUrl ?: castPlaybackArtworkUrl,
-                            startPositionMs = castPlaybackState.positionMs,
+                            positionMs = castPlaybackState.positionMs,
                             audioStreamIndex = audioStreamIndex,
                             subtitleStreamIndex = subtitleStreamIndex
                         )

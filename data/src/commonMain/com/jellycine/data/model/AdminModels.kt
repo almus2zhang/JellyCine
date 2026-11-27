@@ -23,16 +23,26 @@ data class SystemInfoFull(
 data class AdminSessionInfo(
     @SerialName("Id")
     val id: String? = null,
+    @SerialName("UserId")
+    val userId: String? = null,
     @SerialName("UserName")
     val userName: String? = null,
     @SerialName("Client")
     val client: String? = null,
+    @SerialName("DeviceId")
+    val deviceId: String? = null,
     @SerialName("DeviceName")
     val deviceName: String? = null,
     @SerialName("ApplicationVersion")
     val applicationVersion: String? = null,
     @SerialName("RemoteEndPoint")
     val remoteEndPoint: String? = null,
+    @SerialName("SupportsRemoteControl")
+    val supportsRemoteControl: Boolean? = null,
+    @SerialName("PlayableMediaTypes")
+    val playableMediaTypes: List<String>? = null,
+    @SerialName("SupportedCommands")
+    val supportedCommands: List<String>? = null,
     @SerialName("NowPlayingItem")
     val nowPlayingItem: SessionNowPlayingItem? = null,
     @SerialName("PlayState")
@@ -79,10 +89,30 @@ data class SessionMediaStream(
 data class SessionPlayState(
     @SerialName("PositionTicks")
     val positionTicks: Long? = null,
+    @SerialName("CanSeek")
+    val canSeek: Boolean? = null,
     @SerialName("IsPaused")
     val isPaused: Boolean? = null,
+    @SerialName("IsMuted")
+    val isMuted: Boolean? = null,
+    @SerialName("VolumeLevel")
+    val volumeLevel: Int? = null,
+    @SerialName("AudioStreamIndex")
+    val audioStreamIndex: Int? = null,
+    @SerialName("SubtitleStreamIndex")
+    val subtitleStreamIndex: Int? = null,
+    @SerialName("MediaSourceId")
+    val mediaSourceId: String? = null,
     @SerialName("PlayMethod")
     val playMethod: String? = null
+)
+
+@Serializable
+data class RemoteSessionCommandRequest(
+    @SerialName("Name")
+    val name: String,
+    @SerialName("Arguments")
+    val arguments: Map<String, String> = emptyMap()
 )
 
 @Serializable
