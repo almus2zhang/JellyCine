@@ -455,11 +455,11 @@ internal class MediaServerApiClient(
     override suspend fun getSystemInfo(): ApiResponse<SystemInfoFull> =
         get("System/Info")
 
-    override suspend fun getActiveSessions(): ApiResponse<List<AdminSessionInfo>> =
+    override suspend fun getActiveSessions(activeWithinSeconds: Int?): ApiResponse<List<AdminSessionInfo>> =
         get(
             endpoint = "Sessions",
             queryParameters = listOf(
-                "ActiveWithinSeconds" to 960,
+                "ActiveWithinSeconds" to activeWithinSeconds,
                 "_" to currentTimeMillis()
             )
         )
@@ -469,7 +469,6 @@ internal class MediaServerApiClient(
             endpoint = "Sessions",
             queryParameters = listOf(
                 "ControllableByUserId" to userId,
-                "ActiveWithinSeconds" to 960,
                 "_" to currentTimeMillis()
             )
         )

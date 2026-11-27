@@ -2491,21 +2491,48 @@ class MediaRepository(private val context: Context) {
             val api = getApi() ?: return Result.failure(Exception(string(R.string.data_error_api_not_available)))
             val userId = getUserId() ?: return Result.failure(Exception(string(R.string.data_error_user_id_not_available)))
             val currentDeviceId = NetworkModule.getClientDeviceId()
-            val response = api.getControllableSessions(userId)
-            if (response.isSuccessful && response.body() != null) {
-                val filtered = response.body()!!.filter { session ->
+
+            fun filterSessions(
+                sessions: List<AdminSessionInfo>,
+                requireExplicitRemoteControl: Boolean
+            ): List<AdminSessionInfo> {
+                return sessions.filter { session ->
                     val idValid = !session.id.isNullOrBlank()
                     val notSelf = currentDeviceId.isBlank() || session.deviceId != currentDeviceId
-                    val canControl = session.supportsRemoteControl != false
+                    val canControl = if (requireExplicitRemoteControl) {
+                        session.supportsRemoteControl == true
+                    } else {
+                        session.supportsRemoteControl != false
+                    }
                     idValid && notSelf && canControl
                 }
-                Result.success(filtered)
+            }
+
+            val controllableResponse = runCatching { api.getControllableSessions(userId) }.getOrNull()
+            if (controllableResponse?.isSuccessful == true && controllableResponse.body() != null) {
+                val filtered = filterSessions(controllableResponse.body()!!, requireExplicitRemoteControl = false)
+                if (filtered.isNotEmpty()) {
+                    return Result.success(filtered)
+                }
+            }
+
+            val allResponse = api.getActiveSessions(activeWithinSeconds = null)
+            if (allResponse.isSuccessful && allResponse.body() != null) {
+                Result.success(filterSessions(allResponse.body()!!, requireExplicitRemoteControl = true))
+            } else if (controllableResponse != null && !controllableResponse.isSuccessful) {
+                Result.failure(
+                    HttpStatusException(
+                        statusCode = controllableResponse.code(),
+                        statusMessage = controllableResponse.message(),
+                        message = "Failed to fetch controllable sessions: ${controllableResponse.code()}"
+                    )
+                )
             } else {
                 Result.failure(
                     HttpStatusException(
-                        statusCode = response.code(),
-                        statusMessage = response.message(),
-                        message = "Failed to fetch controllable sessions: ${response.code()}"
+                        statusCode = allResponse.code(),
+                        statusMessage = allResponse.message(),
+                        message = "Failed to fetch sessions: ${allResponse.code()}"
                     )
                 )
             }

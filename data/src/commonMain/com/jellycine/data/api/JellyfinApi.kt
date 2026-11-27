@@ -233,7 +233,7 @@ interface MediaServerApi {
 
     suspend fun getSystemInfo(): ApiResponse<SystemInfoFull>
 
-    suspend fun getActiveSessions(): ApiResponse<List<AdminSessionInfo>>
+    suspend fun getActiveSessions(activeWithinSeconds: Int? = 960): ApiResponse<List<AdminSessionInfo>>
 
     suspend fun getControllableSessions(userId: String): ApiResponse<List<AdminSessionInfo>>
 

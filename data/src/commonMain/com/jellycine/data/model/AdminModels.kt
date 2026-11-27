@@ -68,7 +68,7 @@ data class SessionNowPlayingItem(
     @SerialName("ProductionYear")
     val productionYear: Int? = null,
     @SerialName("Bitrate")
-    val bitrate: Int? = null,
+    val bitrate: Long? = null,
     @SerialName("MediaStreams")
     val mediaStreams: List<SessionMediaStream>? = null
 )
@@ -96,7 +96,7 @@ data class SessionPlayState(
     @SerialName("IsMuted")
     val isMuted: Boolean? = null,
     @SerialName("VolumeLevel")
-    val volumeLevel: Int? = null,
+    val volumeLevel: Double? = null,
     @SerialName("AudioStreamIndex")
     val audioStreamIndex: Int? = null,
     @SerialName("SubtitleStreamIndex")

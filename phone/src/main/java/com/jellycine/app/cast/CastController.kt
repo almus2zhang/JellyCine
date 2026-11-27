@@ -222,22 +222,38 @@ object CastController {
         }
     }
 
+    fun refreshRoutesNow(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch {
+            refreshRemoteSessions(appContext)
+        }
+    }
+
     private suspend fun refreshRemoteSessions(context: Context) {
         val repo = MediaRepositoryProvider.getInstance(context)
         val result = withContext(Dispatchers.IO) {
             repo.getControllableSessions()
         }
-        result.onSuccess { sessions ->
-            remoteSessions = sessions
-            val currentId = activeRemoteSessionId
-            if (currentId != null) {
-                val activeSession = sessions.firstOrNull { it.id == currentId }
-                if (activeSession != null) {
-                    publishRemoteSessionState(activeSession)
+        result.fold(
+            onSuccess = { sessions ->
+                remoteSessions = sessions
+                val currentId = activeRemoteSessionId
+                if (currentId != null) {
+                    val activeSession = sessions.firstOrNull { it.id == currentId }
+                    if (activeSession != null) {
+                        publishRemoteSessionState(activeSession)
+                    }
+                }
+                _playbackState.update { it.copy(lastError = null) }
+                publishAvailableRoutes()
+            },
+            onFailure = { error ->
+                android.util.Log.w("CastController", "Failed to fetch remote sessions", error)
+                _playbackState.update { state ->
+                    if (state.isConnected) state else state.copy(lastError = error.message)
                 }
             }
-            publishAvailableRoutes()
-        }
+        )
     }
 
     fun connectToRoute(context: Context, routeId: String): Result<Unit> {
