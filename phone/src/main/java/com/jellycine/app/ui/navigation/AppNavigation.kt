@@ -25,6 +25,7 @@ import com.jellycine.app.ui.screens.dashboard.settings.CacheSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.ConnectionsSettingsScreen
 import com.jellycine.app.ui.screens.admin.ServerInfoScreen
 import com.jellycine.app.ui.screens.dashboard.settings.AboutScreen
+import com.jellycine.app.ui.screens.iptv.IptvScreen
 import com.jellycine.app.ui.screens.dashboard.settings.PlayerSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.SubtitleSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.InterfaceSettingsScreen
@@ -311,6 +312,9 @@ fun AppNavigation() {
                     },
                     onNavigateToWidgetManagement = {
                         navController.navigate("widget_management")
+                    },
+                    onNavigateToIptv = {
+                        navController.navigate("iptv")
                     },
                     onAddServer = {
                         navController.navigate("server_connection") {
@@ -667,6 +671,16 @@ fun AppNavigation() {
             ) {
                 com.jellycine.app.ui.screens.widget.WidgetManagementScreen(
                     onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                "iptv",
+                enterTransition = { textTransition(450) },
+                exitTransition = { textExitTransition(350) }
+            ) {
+                IptvScreen(
+                    onBackPressed = { navController.popBackStack() }
                 )
             }
         }

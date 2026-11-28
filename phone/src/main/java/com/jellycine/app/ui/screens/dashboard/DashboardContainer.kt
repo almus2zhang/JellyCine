@@ -171,6 +171,7 @@ fun DashboardContainer(
     onNavigateToServerInfo: () -> Unit = {},
     onNavigateToScreenTime: () -> Unit = {},
     onNavigateToWidgetManagement: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onAddServer: () -> Unit = {},
     onAddUser: (serverUrl: String, serverName: String?) -> Unit = { _, _ -> }
 ) {
@@ -494,6 +495,7 @@ fun DashboardContainer(
                             onNavigateToDetail = onNavigateToDetail,
                             onNavigateToViewAll = onNavigateToViewAll,
                             onNavigateToPlayer = onNavigateToPlayer,
+                            onNavigateToIptv = onNavigateToIptv,
                             onAddServer = onAddServer,
                             onAddUser = onAddUser,
                             isTabActive = isHomeActive,
@@ -571,6 +573,7 @@ fun DashboardContainer(
                             onNavigateToServerInfo = onNavigateToServerInfo,
                             onNavigateToScreenTime = onNavigateToScreenTime,
                             onNavigateToWidgetManagement = onNavigateToWidgetManagement,
+                            onNavigateToIptv = onNavigateToIptv,
                             onNavigateToRequestedItem = onNavigateToDetail,
                             onAddServer = onAddServer,
                             onAddUser = onAddUser

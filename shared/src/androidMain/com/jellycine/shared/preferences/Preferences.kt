@@ -29,6 +29,9 @@ class Preferences(context: Context) {
         private const val KEY_FOLDER_VIEW_DIRECT_PLAY = "folder_view_direct_play"
         private const val KEY_NO_IMAGE_MODE_ENABLED = "no_image_mode_enabled"
         private const val KEY_IGNORED_OTA_VERSION = "ignored_ota_version"
+        private const val KEY_IPTV_M3U_URL = "iptv_m3u_url"
+        private const val KEY_IPTV_EPG_URL = "iptv_epg_url"
+        private const val KEY_IPTV_FAVORITE_CHANNELS = "iptv_favorite_channels"
 
         const val FOLDER_LAYOUT_MODE_GRID = "grid"
         const val FOLDER_LAYOUT_MODE_LIST = "list"
@@ -328,6 +331,41 @@ class Preferences(context: Context) {
 
     fun clearIgnoredOtaVersion() {
         prefs.edit().remove(KEY_IGNORED_OTA_VERSION).apply()
+    }
+
+    fun getIptvM3uUrl(): String {
+        return prefs.getString(KEY_IPTV_M3U_URL, "") ?: ""
+    }
+
+    fun setIptvM3uUrl(url: String) {
+        prefs.edit().putString(KEY_IPTV_M3U_URL, url.trim()).apply()
+    }
+
+    fun IptvM3uUrl(): Flow<String> = callbackFlow {
+        trySend(getIptvM3uUrl())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_IPTV_M3U_URL) {
+                trySend(getIptvM3uUrl())
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    fun getIptvEpgUrl(): String {
+        return prefs.getString(KEY_IPTV_EPG_URL, "") ?: ""
+    }
+
+    fun setIptvEpgUrl(url: String) {
+        prefs.edit().putString(KEY_IPTV_EPG_URL, url.trim()).apply()
+    }
+
+    fun getIptvFavoriteChannels(): Set<String> {
+        return prefs.getStringSet(KEY_IPTV_FAVORITE_CHANNELS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun setIptvFavoriteChannels(channels: Set<String>) {
+        prefs.edit().putStringSet(KEY_IPTV_FAVORITE_CHANNELS, channels).apply()
     }
 
     private fun normalizeFeatureCarouselHeight(height: String?): String {

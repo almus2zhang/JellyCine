@@ -26,7 +26,10 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -144,6 +147,7 @@ fun FeatureTab(
     onLogout: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onCastButtonClick: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onCategorySelected: (String) -> Unit = {},
     refreshTrigger: Int = 0,
     serverName: String? = null,
@@ -629,10 +633,31 @@ fun FeatureTab(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
+                val iptvM3uUrl by preferences.IptvM3uUrl().collectAsState(
+                    initial = preferences.getIptvM3uUrl()
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (iptvM3uUrl.isNotBlank()) {
+                        Surface(
+                            onClick = onNavigateToIptv,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LiveTv,
+                                    contentDescription = "IPTV",
+                                    tint = Color(0xFF22D3EE),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                     NoImageModeToggleButton(
                         size = 34.dp
                     )

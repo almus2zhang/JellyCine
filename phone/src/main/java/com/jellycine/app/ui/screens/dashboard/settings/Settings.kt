@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jellycine.app.ui.screens.auth.ProfileImageLoader
 import com.jellycine.app.ota.OtaUpdateChecker
 import com.jellycine.app.ota.OtaUpdateManager
+import com.jellycine.shared.preferences.Preferences
 import com.jellycine.app.ui.screens.auth.ServerSwitchDialogsHost
 import com.jellycine.app.ui.screens.auth.ServerSwitchViewModel
 import com.jellycine.app.ui.screens.auth.rememberServerSwitchDialogsState
@@ -61,6 +62,7 @@ fun Settings(
     onNavigateToServerInfo: () -> Unit = {},
     onNavigateToScreenTime: () -> Unit = {},
     onNavigateToWidgetManagement: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onNavigateToRequestedItem: (BaseItemDto) -> Unit = {},
     onAddServer: () -> Unit = {},
     onAddUser: (serverUrl: String, serverName: String?) -> Unit = { _, _ -> }
@@ -198,6 +200,18 @@ fun Settings(
             item { SectionLabel(stringResource(R.string.settings_preferences)) }
             item {
                 SettingsSection {
+                    val iptvM3uUrl = remember(context) { Preferences(context).getIptvM3uUrl() }
+                    SettingsItem(
+                        icon = Icons.Rounded.LiveTv,
+                        title = "电视直播 (IPTV)",
+                        subtitle = iptvM3uUrl.ifBlank { "配置 rtp2httpd / M3U 直播源与 EPG" },
+                        accentColor = Color(0xFF22D3EE),
+                        onClick = onNavigateToIptv
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                     SettingsItem(
                         icon = Icons.Rounded.Widgets,
                         title = "桌面小组件",

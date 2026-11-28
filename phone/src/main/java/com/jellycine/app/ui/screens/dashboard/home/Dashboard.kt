@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -1165,6 +1166,7 @@ fun Dashboard(
     onNavigateToDetail: (BaseItemDto) -> Unit = {},
     onNavigateToViewAll: (String, String?, String) -> Unit = { _, _, _ -> },
     onNavigateToPlayer: (String) -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onAddServer: () -> Unit = {},
     onAddUser: (serverUrl: String, serverName: String?) -> Unit = { _, _ -> },
     isTabActive: Boolean = true,
@@ -1916,6 +1918,7 @@ fun Dashboard(
                             onLogout = onLogout,
                             onProfileClick = { showAccountOverview = true },
                             onCastButtonClick = openCastPlayback,
+                            onNavigateToIptv = onNavigateToIptv,
                             onCategorySelected = { category ->
                                 selectedCategory = category
                             },
@@ -1936,6 +1939,7 @@ fun Dashboard(
                             },
                             onProfileClick = { showAccountOverview = true },
                             onCastButtonClick = openCastPlayback,
+                            onNavigateToIptv = onNavigateToIptv,
                             onServerClick = serverSwitchDialogsState::openServers
                         )
                     }
@@ -2227,6 +2231,7 @@ private fun TopHeader(
     onCategorySelected: (String) -> Unit = {},
     onProfileClick: (() -> Unit)? = null,
     onCastButtonClick: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onServerClick: (() -> Unit)? = null
 ) {
     BrandHeader(
@@ -2241,6 +2246,7 @@ private fun TopHeader(
         onCategorySelected = onCategorySelected,
         onProfileClick = onProfileClick,
         onCastButtonClick = onCastButtonClick,
+        onNavigateToIptv = onNavigateToIptv,
         onServerClick = onServerClick
     )
 }
@@ -2429,6 +2435,7 @@ private fun BrandHeader(
     onCategorySelected: (String) -> Unit = {},
     onProfileClick: (() -> Unit)? = null,
     onCastButtonClick: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onServerClick: (() -> Unit)? = null
 ) {
     Row(
@@ -2460,10 +2467,31 @@ private fun BrandHeader(
                 initial = preferences.isNoImageModeEnabled()
             )
 
+            val iptvM3uUrl by preferences.IptvM3uUrl().collectAsState(
+                initial = preferences.getIptvM3uUrl()
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (iptvM3uUrl.isNotBlank()) {
+                    Surface(
+                        onClick = onNavigateToIptv,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.LiveTv,
+                                contentDescription = "IPTV",
+                                tint = Color(0xFF22D3EE),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
                 NoImageModeToggleButton(
                     size = 34.dp
                 )
