@@ -47,9 +47,17 @@ fun MpvVideoSurface(
     onLongPressSpeedEnd: () -> Unit = {},
     onSurfaceViewAvailable: (SurfaceView) -> Unit = {},
     subtitleConfigVersion: Int = 0,
+    pauseOnBackground: Boolean = true,
+    isLiveStream: Boolean = false,
+    onSwipeRight: () -> Unit = {},
+    onSwipeLeft: () -> Unit = {},
     modifier: Modifier
 ) {
     val currentPlayer by rememberUpdatedState(player)
+    val currentPauseOnBackground by rememberUpdatedState(pauseOnBackground)
+    val currentIsLiveStream by rememberUpdatedState(isLiveStream)
+    val currentOnSwipeRight by rememberUpdatedState(onSwipeRight)
+    val currentOnSwipeLeft by rememberUpdatedState(onSwipeLeft)
 
     AndroidView(
         factory = { context ->
@@ -81,7 +89,10 @@ fun MpvVideoSurface(
                     onSlideSeekEnd = onSlideSeekEnd,
                     onSlideSeekCancel = onSlideSeekCancel,
                     onLongPressSpeedStart = onLongPressSpeedStart,
-                    onLongPressSpeedEnd = onLongPressSpeedEnd
+                    onLongPressSpeedEnd = onLongPressSpeedEnd,
+                    isLiveStream = { currentIsLiveStream },
+                    onSwipeRight = { currentOnSwipeRight() },
+                    onSwipeLeft = { currentOnSwipeLeft() }
                 )
                 setOnTouchListener { _, event -> gestureHelper.handleTouchEvent(event) }
                 holder.addCallback(object : SurfaceHolder.Callback {
@@ -145,7 +156,7 @@ fun MpvVideoSurface(
             val isInPip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                 activity?.isInPictureInPictureMode == true
             } else false
-            if ((lifecycle == Lifecycle.Event.ON_PAUSE || lifecycle == Lifecycle.Event.ON_STOP) && !isInPip) {
+            if (currentPauseOnBackground && (lifecycle == Lifecycle.Event.ON_PAUSE || lifecycle == Lifecycle.Event.ON_STOP) && !isInPip) {
                 player.pause()
             }
         },

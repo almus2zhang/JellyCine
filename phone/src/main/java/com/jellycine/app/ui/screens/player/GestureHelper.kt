@@ -41,8 +41,12 @@ class GestureHelper(
     private val onSlideSeekEnd: (targetPositionMs: Long) -> Unit = {},
     private val onSlideSeekCancel: () -> Unit = {},
     private val onLongPressSpeedStart: (speed: Float) -> Unit = {},
-    private val onLongPressSpeedEnd: () -> Unit = {}
+    private val onLongPressSpeedEnd: () -> Unit = {},
+    private val isLiveStream: () -> Boolean = { false },
+    private val onSwipeRight: () -> Unit = {},
+    private val onSwipeLeft: () -> Unit = {}
 ) {
+    private var hasTriggeredLiveHorizontalSwipe = false
     private val playerPreferences = PlayerPreferences(context)
     // Gesture state tracking
     private var swipeGestureValueTrackerVolume = -1f
@@ -108,7 +112,7 @@ class GestureHelper(
 
                 when (e.x.toInt()) {
                     in leftmostAreaStart until middleAreaStart -> {
-                        if (!playerPreferences.isProgressSeekGestureEnabled()) return false
+                        if (isLiveStream() || !playerPreferences.isProgressSeekGestureEnabled()) return false
                         onSeek(-seekBackwardDeltaMs())
                     }
                     in middleAreaStart until rightmostAreaStart -> {
@@ -120,7 +124,7 @@ class GestureHelper(
                         }
                     }
                     in rightmostAreaStart until viewWidth -> {
-                        if (!playerPreferences.isProgressSeekGestureEnabled()) return false
+                        if (isLiveStream() || !playerPreferences.isProgressSeekGestureEnabled()) return false
                         onSeek(seekForwardDeltaMs())
                     }
                 }
@@ -156,6 +160,24 @@ class GestureHelper(
                 distanceY: Float,
             ): Boolean {
                 if (firstEvent == null || isLongPressingSpeed) return false
+                if (isLiveStream()) {
+                    if (abs(distanceX) > abs(distanceY)) {
+                        val deltaX = currentEvent.x - firstEvent.x
+                        if (!hasTriggeredLiveHorizontalSwipe &&
+                            !swipeGestureBrightnessOpen && !swipeGestureVolumeOpen &&
+                            (SystemClock.elapsedRealtime() - lastScaleEvent) > 200
+                        ) {
+                            if (deltaX > 60f) {
+                                hasTriggeredLiveHorizontalSwipe = true
+                                onSwipeRight()
+                            } else if (deltaX < -60f) {
+                                hasTriggeredLiveHorizontalSwipe = true
+                                onSwipeLeft()
+                            }
+                        }
+                    }
+                    return true
+                }
                 if (!playerPreferences.arePlayerGesturesEnabled() ||
                     !playerPreferences.isProgressSeekGestureEnabled()
                 ) {
@@ -354,6 +376,7 @@ class GestureHelper(
                 onLongPressSpeedEnd()
             }
             
+            hasTriggeredLiveHorizontalSwipe = false
             currentNumberOfPointers = 0
         }
     }

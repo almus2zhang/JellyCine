@@ -699,6 +699,31 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun ensureLiveStreamResumed(
+        context: Context,
+        remoteUrl: String?,
+        title: String?
+    ) {
+        val currentState = _playerState.value
+        val activeMpv = mpvPlayer
+        if (activeMpv != null && currentState.error == null) {
+            if (!currentState.isPlaying) {
+                activeMpv.play()
+                _playerState.value = _playerState.value.copy(playWhenReady = true, isPlaying = true)
+            }
+            return
+        }
+        val url = remoteUrl?.takeIf { it.isNotBlank() } ?: currentStreamingUrl ?: return
+        initializeRemotePlayer(
+            context = context,
+            mediaId = "iptv:$url",
+            remoteUrl = url,
+            title = title,
+            startPlayback = true,
+            isLiveStream = true
+        )
+    }
+
     fun initializeRemotePlayer(
         context: Context,
         mediaId: String,

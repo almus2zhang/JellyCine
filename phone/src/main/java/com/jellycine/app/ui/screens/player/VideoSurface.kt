@@ -61,6 +61,10 @@ fun VideoSurface(
     onLongPressSpeedEnd: () -> Unit = {},
     onSurfaceViewAvailable: (SurfaceView) -> Unit = {},
     subtitleConfigVersion: Int = 0,
+    pauseOnBackground: Boolean = true,
+    isLiveStream: Boolean = false,
+    onSwipeRight: () -> Unit = {},
+    onSwipeLeft: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -116,6 +120,10 @@ fun VideoSurface(
                 onLongPressSpeedEnd = onLongPressSpeedEnd,
                 onSurfaceViewAvailable = onSurfaceViewAvailable,
                 subtitleConfigVersion = subtitleConfigVersion,
+                pauseOnBackground = pauseOnBackground,
+                isLiveStream = isLiveStream,
+                onSwipeRight = onSwipeRight,
+                onSwipeLeft = onSwipeLeft,
                 modifier = surfaceModifier
             )
         } else if (player != null) {

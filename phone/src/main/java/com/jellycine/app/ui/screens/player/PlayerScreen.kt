@@ -20,7 +20,14 @@ import android.util.Rational
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,7 +112,8 @@ fun PlayerScreen(
     previousEpisodeId: String? = null,
     onWatchPreviousEpisode: ((String) -> Unit)? = null,
     nextEpisodeId: String? = null,
-    onWatchNextEpisode: ((String) -> Unit)? = null
+    onWatchNextEpisode: ((String) -> Unit)? = null,
+    liveChannelDrawerContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentView = LocalView.current
@@ -117,6 +125,12 @@ fun PlayerScreen(
     var autoHideKey by remember { mutableStateOf(0) }
     var isScrubbing by remember { mutableStateOf(false) }
     var dismissedCreditsPrompt by remember(mediaId) { mutableStateOf(false) }
+    val isLiveStream = mediaId.startsWith("iptv:")
+    var showLiveChannelDrawer by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showLiveChannelDrawer) {
+        showLiveChannelDrawer = false
+    }
 
     val hideSystemBars: () -> Unit = {
         (context as? Activity)?.let { act ->
@@ -616,6 +630,16 @@ fun PlayerScreen(
             offsetY = playerState.videoOffsetY,
             resizeMode = viewModel.getCurrentResizeMode(),
             isHdr = playerState.isHdrEnabled,
+            pauseOnBackground = !isLiveStream,
+            isLiveStream = isLiveStream,
+            onSwipeRight = {
+                if (liveChannelDrawerContent != null && !playerState.isLocked) {
+                    showLiveChannelDrawer = true
+                }
+            },
+            onSwipeLeft = {
+                showLiveChannelDrawer = false
+            },
             onVolumeChange = { level ->
                 if (!playerState.isLocked) {
                     playerVolume = level.coerceIn(0f, 1f)
@@ -889,6 +913,31 @@ fun PlayerScreen(
                 containerColor = Color(0xFF1E1E22),
                 shape = RoundedCornerShape(16.dp)
             )
+        }
+
+        if (liveChannelDrawerContent != null) {
+            if (showLiveChannelDrawer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showLiveChannelDrawer = false }
+                        )
+                )
+            }
+            AnimatedVisibility(
+                visible = showLiveChannelDrawer,
+                enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                liveChannelDrawerContent {
+                    showLiveChannelDrawer = false
+                }
+            }
         }
     }
 }

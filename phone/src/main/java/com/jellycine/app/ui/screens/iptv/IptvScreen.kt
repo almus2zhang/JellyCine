@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -210,7 +212,22 @@ fun IptvScreen(
             previousEpisodeId = prevChannel?.id,
             onWatchPreviousEpisode = prevChannel?.let { prev -> { _ -> activePlayingChannel = prev } },
             nextEpisodeId = nextChannel?.id,
-            onWatchNextEpisode = nextChannel?.let { next -> { _ -> activePlayingChannel = next } }
+            onWatchNextEpisode = nextChannel?.let { next -> { _ -> activePlayingChannel = next } },
+            liveChannelDrawerContent = { onDismiss ->
+                IptvLiveChannelDrawer(
+                    channels = allChannels,
+                    groups = groupTabs,
+                    initialGroup = selectedGroup,
+                    activeChannel = currentChannel,
+                    favoriteUrls = favoriteUrls,
+                    epgMap = epgMap,
+                    onSelectChannel = { selected ->
+                        activePlayingChannel = selected
+                        onDismiss()
+                    },
+                    onDismiss = onDismiss
+                )
+            }
         )
         return
     }
@@ -753,4 +770,157 @@ private fun formatEpgTime(timeMs: Long): String {
     return runCatching {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timeMs))
     }.getOrDefault("")
+}
+
+@Composable
+private fun IptvLiveChannelDrawer(
+    channels: List<IptvChannel>,
+    groups: List<String>,
+    initialGroup: String,
+    activeChannel: IptvChannel,
+    favoriteUrls: Set<String>,
+    epgMap: Map<String, List<IptvProgram>>,
+    onSelectChannel: (IptvChannel) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var drawerGroup by remember(initialGroup) { mutableStateOf(initialGroup) }
+    val drawerChannels = remember(channels, drawerGroup, favoriteUrls) {
+        when (drawerGroup) {
+            "全部" -> channels
+            "收藏" -> channels.filter { it.url in favoriteUrls }
+            else -> channels.filter { it.group == drawerGroup }
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .width(310.dp)
+            .fillMaxHeight(),
+        color = Color(0xEC0B0F15),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "频道列表 (${drawerChannels.size})",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        tint = Color.White.copy(alpha = 0.8f)
+                    )
+                }
+            }
+
+            if (groups.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    items(groups, key = { it }) { group ->
+                        val selected = drawerGroup == group
+                        FilterChip(
+                            selected = selected,
+                            onClick = { drawerGroup = group },
+                            label = {
+                                Text(
+                                    text = group,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = IptvAccent.copy(alpha = 0.22f),
+                                selectedLabelColor = IptvAccent,
+                                containerColor = Color(0xFF141A22),
+                                labelColor = Color.White.copy(alpha = 0.8f)
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = Color.White.copy(alpha = 0.08f),
+                                selectedBorderColor = IptvAccent.copy(alpha = 0.6f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(drawerChannels, key = { it.id }) { channel ->
+                    val isPlaying = channel.id == activeChannel.id
+                    val epg = remember(channel, epgMap) {
+                        IptvRepository.resolveChannelEpg(channel, epgMap)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectChannel(channel) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isPlaying) IptvAccent.copy(alpha = 0.16f) else Color(0xFF121720),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPlaying) IptvAccent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.06f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = channel.name,
+                                    color = if (isPlaying) IptvAccent else Color.White,
+                                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isPlaying) {
+                                    Text(
+                                        text = "播放中",
+                                        color = IptvAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            epg.current?.let { prog ->
+                                Text(
+                                    text = "${formatEpgTime(prog.startMs)} ${prog.title}",
+                                    color = Color.White.copy(alpha = 0.6f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

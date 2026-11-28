@@ -194,8 +194,16 @@ internal fun PlayerScreenEffects(
                 activity?.isInPictureInPictureMode == true
             } else false
 
-            if (!isInPip && (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)) {
+            val isLive = mediaId.startsWith("iptv:")
+            if (!isLive && !isInPip && (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)) {
                 viewModel.pause()
+            }
+            if (isLive && event == Lifecycle.Event.ON_RESUME) {
+                viewModel.ensureLiveStreamResumed(
+                    context = context,
+                    remoteUrl = remoteMediaUrl,
+                    title = remoteMediaTitle
+                )
             }
             onLifecycleChange(event)
         }
