@@ -792,4 +792,5 @@
     <string name="auth_btn_oneyes_sync">OneYes 云端同步 / 恢复配置</string>
     <string name="auth_tooltip_cloud_sync">云端同步 / 备份恢复</string>
     <string name="settings_cloud_sync_short">云端同步</string>
+    <string name="iptv_live_tv">电视直播</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Explore
@@ -83,6 +84,13 @@ internal sealed class DashboardDestination(
         unselectedIcon = Icons.Rounded.FavoriteBorder
     )
 
+    data object LiveTv : DashboardDestination(
+        route = "dashboard_livetv",
+        labelRes = R.string.iptv_live_tv,
+        selectedIcon = Icons.Rounded.LiveTv,
+        unselectedIcon = Icons.Rounded.LiveTv
+    )
+
     data object Settings : DashboardDestination(
         route = "dashboard_settings",
         labelRes = R.string.settings,
@@ -94,6 +102,7 @@ internal sealed class DashboardDestination(
 internal fun onlineDestinations(): List<DashboardDestination> = listOf(
     DashboardDestination.Home,
     DashboardDestination.Library,
+    DashboardDestination.LiveTv,
     DashboardDestination.Search,
     DashboardDestination.Favorites,
     DashboardDestination.Settings

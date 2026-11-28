@@ -38,7 +38,9 @@ import com.jellycine.app.ui.screens.auth.rememberServerSwitchDialogsState
 import com.jellycine.shared.R
 import com.jellycine.data.network.sameServerUrl
 import com.jellycine.data.preferences.NetworkPreferences
+import androidx.compose.material.icons.rounded.LiveTv
 import com.jellycine.data.repository.AuthRepository
+import com.jellycine.shared.preferences.Preferences
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +51,7 @@ fun Settings(
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToCacheSettings: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onAddServer: () -> Unit = {},
     onAddUser: (serverUrl: String, serverName: String?) -> Unit = { _, _ -> }
 ) {
@@ -142,6 +145,18 @@ fun Settings(
             item { SectionLabel(stringResource(R.string.settings_preferences)) }
             item {
                 SettingsSection {
+                    val iptvM3uUrl = remember(context) { Preferences(context).getIptvM3uUrl() }
+                    SettingsItem(
+                        icon = Icons.Rounded.LiveTv,
+                        title = "电视直播 (IPTV)",
+                        subtitle = iptvM3uUrl.ifBlank { "配置 rtp2httpd / M3U 直播源与 EPG" },
+                        accentColor = Color(0xFF22D3EE),
+                        onClick = onNavigateToIptv
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
                     SettingsItem(
                         icon = Icons.Rounded.DisplaySettings,
                         title = stringResource(R.string.settings_interface),

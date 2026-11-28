@@ -76,11 +76,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
-import com.jellycine.app.iptv.IptvChannel
-import com.jellycine.app.iptv.IptvChannelEpg
-import com.jellycine.app.iptv.IptvPlaylistData
-import com.jellycine.app.iptv.IptvProgram
-import com.jellycine.app.iptv.IptvRepository
+import com.jellycine.data.iptv.IptvChannel
+import com.jellycine.data.iptv.IptvChannelEpg
+import com.jellycine.data.iptv.IptvPlaylistData
+import com.jellycine.data.iptv.IptvProgram
+import com.jellycine.data.iptv.IptvRepository
 import com.jellycine.app.ui.screens.player.PlayerScreen
 import com.jellycine.shared.preferences.Preferences
 import kotlinx.coroutines.launch

@@ -820,4 +820,5 @@
     <string name="oneyes_sync_push_after_import">Push merged config to OneYes after import</string>
     <string name="auth_tooltip_cloud_sync">Cloud Sync &amp; Restore</string>
     <string name="settings_cloud_sync_short">Cloud Sync</string>
+    <string name="iptv_live_tv">Live TV</string>
 </resources>

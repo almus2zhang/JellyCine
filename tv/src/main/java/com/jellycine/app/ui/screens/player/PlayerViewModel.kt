@@ -10,6 +10,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -80,6 +85,114 @@ class PlayerViewModel @Inject constructor(
     private var nextEpisodePrefetchJob: Job? = null
     private var nextEpisodePrefetchSignature: String? = null
     private var hasRenderedFirstFrame = false
+
+    fun initializeLivePlayer(
+        context: Context,
+        mediaId: String,
+        liveUrl: String,
+        title: String? = null,
+        startPlayback: Boolean = true
+    ) {
+        viewModelScope.launch {
+            try {
+                releasePlayer()
+                _playerState.value = PlayerState(
+                    isLoading = true,
+                    isPlaying = false,
+                    playWhenReady = startPlayback,
+                    hasStartedPlayback = false,
+                    mediaTitle = title?.takeIf { it.isNotBlank() } ?: "IPTV",
+                    error = null
+                )
+                playerContext = context
+                hasHandledPlaybackCompletion = false
+                hasRenderedFirstFrame = false
+                currentItemDetails = null
+                apiMediaStreams = null
+                defaultAudioStreamIndex = null
+                defaultSubtitleStreamIndex = null
+                playbackSession = PlaybackSessionContext(playMethod = PlayMethod.DIRECT_PLAY)
+                playbackReporter.updateSession(playbackSession)
+
+                val lowerUrl = liveUrl.lowercase()
+                val mimeType = when {
+                    lowerUrl.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
+                    lowerUrl.contains(".mpd") -> MimeTypes.APPLICATION_MPD
+                    lowerUrl.contains(".mp4") -> MimeTypes.VIDEO_MP4
+                    lowerUrl.contains(".mkv") -> MimeTypes.VIDEO_MATROSKA
+                    else -> MimeTypes.VIDEO_MP2T
+                }
+
+                val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(10_000)
+                    .setReadTimeoutMs(15_000)
+                val extractorsFactory = DefaultExtractorsFactory()
+                    .setTsExtractorFlags(
+                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                    )
+                val mediaSource = DefaultMediaSourceFactory(httpDataSourceFactory, extractorsFactory)
+                    .createMediaSource(
+                        MediaItem.Builder()
+                            .setUri(Uri.parse(liveUrl))
+                            .setMimeType(mimeType)
+                            .build()
+                    )
+
+                exoPlayer = PlayerUtils.createPlayer(
+                    context = context,
+                    bufferOverride = PlayerUtils.PlaybackBufferOverride(
+                        minBufferMs = 2_000,
+                        maxBufferMs = 15_000,
+                        bufferForPlaybackMs = 500,
+                        bufferForPlaybackAfterRebufferMs = 1_200
+                    )
+                )
+                exoPlayer?.apply {
+                    addListener(playerListener)
+                    trackSelectionParameters = trackSelectionParameters
+                        .buildUpon()
+                        .setForceHighestSupportedBitrate(true)
+                        .build()
+                    setMediaSource(mediaSource)
+                    prepare()
+                    playWhenReady = startPlayback
+                }
+            } catch (e: Exception) {
+                Log.e("TvPlayerViewModel", "TV live stream initialization failed", e)
+                _playerState.value = _playerState.value.copy(
+                    isLoading = false,
+                    error = e.message ?: "Unable to play live stream",
+                    playWhenReady = false,
+                    isPlaying = false
+                )
+            }
+        }
+    }
+
+    fun ensureLiveStreamResumed(
+        context: Context,
+        liveUrl: String?,
+        title: String?
+    ) {
+        val player = exoPlayer
+        if (player != null && _playerState.value.error == null) {
+            if (!player.playWhenReady) {
+                player.playWhenReady = true
+                player.play()
+            }
+            return
+        }
+        val url = liveUrl?.takeIf { it.isNotBlank() } ?: return
+        initializeLivePlayer(
+            context = context,
+            mediaId = "iptv:$url",
+            liveUrl = url,
+            title = title,
+            startPlayback = true
+        )
+    }
 
     fun initializePlayer(
         context: Context,

@@ -9,7 +9,15 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -87,7 +95,10 @@ fun PlayerScreen(
     previousEpisodeId: String? = null,
     onWatchPreviousEpisode: ((String) -> Unit)? = null,
     nextEpisodeId: String? = null,
-    onWatchNextEpisode: ((String) -> Unit)? = null
+    onWatchNextEpisode: ((String) -> Unit)? = null,
+    remoteMediaUrl: String? = null,
+    remoteMediaTitle: String? = null,
+    liveChannelDrawerContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentView = LocalView.current
@@ -98,6 +109,21 @@ fun PlayerScreen(
     var autoHideKey by remember { mutableStateOf(0) }
     var isScrubbing by remember { mutableStateOf(false) }
     var dismissedCreditsPrompt by remember(mediaId) { mutableStateOf(false) }
+    val isLiveStream = mediaId.startsWith("iptv:")
+    var showLiveChannelDrawer by remember { mutableStateOf(false) }
+    var showChannelOsd by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showLiveChannelDrawer) {
+        showLiveChannelDrawer = false
+    }
+
+    LaunchedEffect(isLiveStream, mediaId, remoteMediaTitle) {
+        if (isLiveStream) {
+            showChannelOsd = true
+            delay(3000L)
+            showChannelOsd = false
+        }
+    }
 
     val hideSystemBars = {
         (context as? Activity)?.let { act ->
@@ -172,6 +198,13 @@ fun PlayerScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             lifecycle = event
+            if (isLiveStream && event == Lifecycle.Event.ON_RESUME) {
+                viewModel.ensureLiveStreamResumed(
+                    context = context,
+                    liveUrl = remoteMediaUrl,
+                    title = remoteMediaTitle
+                )
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -190,13 +223,22 @@ fun PlayerScreen(
                 viewModel.releasePlayer()
             }
             uiState = uiState.copy(currentPosition = 0L, bufferedPosition = 0L, isPlaying = false)
-            viewModel.initializePlayer(
-                context = context,
-                mediaId = mediaId,
-                initialItemDetails = initialItemDetails,
-                preferredAudioStreamIndex = preferredAudioStreamIndex,
-                preferredSubtitleStreamIndex = preferredSubtitleStreamIndex
-            )
+            if (!remoteMediaUrl.isNullOrBlank()) {
+                viewModel.initializeLivePlayer(
+                    context = context,
+                    mediaId = mediaId,
+                    liveUrl = remoteMediaUrl,
+                    title = remoteMediaTitle
+                )
+            } else {
+                viewModel.initializePlayer(
+                    context = context,
+                    mediaId = mediaId,
+                    initialItemDetails = initialItemDetails,
+                    preferredAudioStreamIndex = preferredAudioStreamIndex,
+                    preferredSubtitleStreamIndex = preferredSubtitleStreamIndex
+                )
+            }
             initializedMediaId = mediaId
         } catch (e: Exception) {
         }
@@ -487,8 +529,43 @@ fun PlayerScreen(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 val dialogOpen = showAudioTrackDialog || showSubtitleTrackDialog ||
-                    showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo
+                    showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo ||
+                    showLiveChannelDrawer
                 if (dialogOpen) return@onPreviewKeyEvent false
+
+                if (isLiveStream && !uiState.controlsVisible) {
+                    when (event.key) {
+                        Key.DirectionUp, Key.ChannelUp -> {
+                            previousEpisodeId?.takeIf { it.isNotBlank() }?.let { prev ->
+                                onWatchPreviousEpisode?.invoke(prev)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionDown, Key.ChannelDown -> {
+                            nextEpisodeId?.takeIf { it.isNotBlank() }?.let { next ->
+                                onWatchNextEpisode?.invoke(next)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            if (liveChannelDrawerContent != null) {
+                                showLiveChannelDrawer = true
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                            resetAutoHideTimer()
+                            uiState = uiState.copy(controlsVisible = true)
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.Spacebar, Key.MediaPlayPause -> {
+                            resetAutoHideTimer()
+                            if (playerState.playWhenReady) viewModel.pause() else viewModel.play()
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> Unit
+                    }
+                }
 
                 if (!uiState.controlsVisible) {
                     when (event.key) {
@@ -544,6 +621,7 @@ fun PlayerScreen(
             player = viewModel.exoPlayer,
             lifecycle = lifecycle,
             resizeMode = viewModel.getCurrentResizeMode(),
+            pauseOnBackground = !isLiveStream,
             onToggleControls = {
                 resetAutoHideTimer()
                 uiState = uiState.copy(controlsVisible = !uiState.controlsVisible)
@@ -840,6 +918,47 @@ fun PlayerScreen(
                     mediaInfo = mediaInfo,
                     onDismiss = { showMediaInfo = false }
                 )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isLiveStream && showChannelOsd && !showLiveChannelDrawer && !uiState.controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(32.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xCC0D1219)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text(
+                        text = remoteMediaTitle ?: playerState.mediaTitle,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "上下键换台 · 左右键打开频道列表",
+                        color = Color(0xFF22D3EE),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        if (liveChannelDrawerContent != null) {
+            AnimatedVisibility(
+                visible = showLiveChannelDrawer,
+                enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                liveChannelDrawerContent {
+                    showLiveChannelDrawer = false
+                }
             }
         }
     }

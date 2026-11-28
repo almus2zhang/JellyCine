@@ -40,6 +40,7 @@ import com.jellycine.app.ui.screens.dashboard.home.Dashboard
 import com.jellycine.app.ui.screens.dashboard.media.Discover
 import com.jellycine.app.ui.screens.dashboard.search.SearchContainer
 import com.jellycine.app.ui.screens.dashboard.settings.Settings
+import com.jellycine.app.ui.screens.iptv.IptvScreen
 import com.jellycine.data.model.BaseItemDto
 import com.jellycine.data.network.NetworkModule
 
@@ -63,6 +64,7 @@ fun DashboardContainer(
     onNavigateToDownloads: () -> Unit = {},
     onNavigateToCacheSettings: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
+    onNavigateToIptv: () -> Unit = {},
     onAddServer: () -> Unit = {},
     onAddUser: (serverUrl: String, serverName: String?) -> Unit = { _, _ -> }
 ) {
@@ -179,6 +181,14 @@ fun DashboardContainer(
                 }
 
                 composable(
+                    route = DashboardDestination.LiveTv.route,
+                    enterTransition = { dashboardEnterTransition() },
+                    exitTransition = { dashboardExitTransition() }
+                ) {
+                    IptvScreen(showBackButton = false)
+                }
+
+                composable(
                     route = DashboardDestination.Settings.route,
                     enterTransition = { dashboardEnterTransition() },
                     exitTransition = { dashboardExitTransition() }
@@ -190,6 +200,7 @@ fun DashboardContainer(
                         onNavigateToDownloads = onNavigateToDownloads,
                         onNavigateToCacheSettings = onNavigateToCacheSettings,
                         onNavigateToAbout = onNavigateToAbout,
+                        onNavigateToIptv = onNavigateToIptv,
                         onAddServer = onAddServer,
                         onAddUser = onAddUser
                     )

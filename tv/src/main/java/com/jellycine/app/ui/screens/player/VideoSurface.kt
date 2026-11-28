@@ -28,6 +28,7 @@ fun VideoSurface(
     lifecycle: Lifecycle.Event,
     resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     onToggleControls: () -> Unit,
+    pauseOnBackground: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -101,7 +102,9 @@ fun VideoSurface(
                 when (lifecycle) {
                     Lifecycle.Event.ON_PAUSE -> {
                         playerView.onPause()
-                        playerView.player?.pause()
+                        if (pauseOnBackground) {
+                            playerView.player?.pause()
+                        }
                     }
                     Lifecycle.Event.ON_RESUME -> {
                         playerView.onResume()

@@ -1,4 +1,4 @@
-package com.jellycine.app.iptv
+package com.jellycine.data.iptv
 
 import android.content.Context
 import android.net.Uri

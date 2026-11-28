@@ -22,6 +22,7 @@ import com.jellycine.app.ui.screens.detail.DetailScreenContainer
 import com.jellycine.app.ui.screens.detail.PersonScreenContainer
 import com.jellycine.app.ui.screens.dashboard.settings.CacheSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.AboutScreen
+import com.jellycine.app.ui.screens.iptv.IptvScreen
 import com.jellycine.app.ui.screens.dashboard.settings.PlayerSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.SubtitleSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.InterfaceSettingsScreen
@@ -251,6 +252,9 @@ fun AppNavigation() {
                             }
                         }
                         navController.navigate(route)
+                    },
+                    onNavigateToIptv = {
+                        navController.navigate("iptv")
                     },
                     onNavigateToPlayer = { itemId ->
                         navController.navigate("player/$itemId")
@@ -484,6 +488,18 @@ fun AppNavigation() {
                 exitTransition = { textExitTransition(350) }
             ) {
                 AboutScreen(
+                    onBackPressed = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable(
+                "iptv",
+                enterTransition = { textTransition(450) },
+                exitTransition = { textExitTransition(350) }
+            ) {
+                IptvScreen(
                     onBackPressed = {
                         navController.popBackStack()
                     }
