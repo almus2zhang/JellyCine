@@ -704,11 +704,12 @@ class PlayerViewModel @Inject constructor(
         mediaId: String,
         remoteUrl: String,
         title: String? = null,
-        startPlayback: Boolean = true
+        startPlayback: Boolean = true,
+        isLiveStream: Boolean = false
     ) {
         viewModelScope.launch {
             try {
-                val mediaTitle = title?.takeIf { it.isNotBlank() } ?: "Trailer"
+                val mediaTitle = title?.takeIf { it.isNotBlank() } ?: if (isLiveStream) "IPTV" else "Trailer"
                 releasePlayer()
                 remotePlaybackRequestKey = mediaId
                 _playerState.value = PlayerState(
@@ -718,7 +719,13 @@ class PlayerViewModel @Inject constructor(
                 )
 
                 playerContext = context
-                activePlayerEngine = PlayerPreferences.PLAYER_ENGINE_EXO
+                val useMpv = isLiveStream ||
+                    PlayerPreferences(context).getPlayerEngine() == PlayerPreferences.PLAYER_ENGINE_MPV
+                activePlayerEngine = if (useMpv) {
+                    PlayerPreferences.PLAYER_ENGINE_MPV
+                } else {
+                    PlayerPreferences.PLAYER_ENGINE_EXO
+                }
                 hasHandledPlaybackCompletion = false
                 hasRenderedFirstFrame = false
                 currentItemDetails = null
@@ -726,8 +733,28 @@ class PlayerViewModel @Inject constructor(
                 apiMediaStreams = null
                 defaultAudioStreamIndex = null
                 defaultSubtitleStreamIndex = null
-                playbackSession = PlaybackSessionContext()
+                playbackSession = PlaybackSessionContext(
+                    playMethod = PlayMethod.DIRECT_PLAY
+                )
                 playbackReporter.updateSession(playbackSession)
+
+                if (useMpv) {
+                    currentStreamingUrl = remoteUrl
+                    if (remotePlaybackRequestKey != mediaId) return@launch
+                    mpvPlayer = createMpvPlayer(context).also { player ->
+                        player.load(
+                            url = remoteUrl,
+                            subtitleUrls = emptyList(),
+                            audioTrackId = null,
+                            subtitleTrackId = null,
+                            selectedSubtitleUrl = null,
+                            startPositionMs = 0L,
+                            startPlayback = startPlayback
+                        )
+                    }
+                    applyStartMaximizedSetting(context)
+                    return@launch
+                }
 
                 val playbackStream = RemoteTrailerUrl.resolve(remoteUrl)
                 currentStreamingUrl = playbackStream.url

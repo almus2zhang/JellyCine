@@ -259,7 +259,8 @@ internal fun PlayerScreenEffects(
                     context = context,
                     mediaId = initializationKey,
                     remoteUrl = remoteMediaUrl,
-                    title = remoteMediaTitle
+                    title = remoteMediaTitle,
+                    isLiveStream = mediaId.startsWith("iptv:")
                 )
             } else {
                 viewModel.initializePlayer(
