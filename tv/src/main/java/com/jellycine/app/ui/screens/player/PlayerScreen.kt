@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -58,9 +59,13 @@ import coil3.SingletonImageLoader
 import com.jellycine.shared.R
 import com.jellycine.data.model.AudioTranscodeMode
 import com.jellycine.data.model.BaseItemDto
+import com.jellycine.player.core.SkippableSegmentAction
 import com.jellycine.player.core.SkippableSegmentType
 import com.jellycine.player.core.findActiveSkippableSegment
 import com.jellycine.player.preferences.PlayerPreferences
+import com.jellycine.app.ui.remote.TvRemoteBus
+import com.jellycine.app.ui.remote.TvRemotePlaybackBus
+import com.jellycine.app.ui.remote.TvRemotePlaybackCommand
 import kotlinx.coroutines.delay
 
 private const val NEXT_EPISODE_AUTOPLAY_DELAY_MS = 10_000L
@@ -84,9 +89,11 @@ data class PlayerUiState(
 @Composable
 fun PlayerScreen(
     mediaId: String,
+    initialPositionMs: Long = 0L,
     initialItemDetails: BaseItemDto? = null,
     preferredAudioStreamIndex: Int? = null,
     preferredSubtitleStreamIndex: Int? = null,
+    preferredMediaSourceId: String? = null,
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = hiltViewModel(),
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
@@ -94,8 +101,10 @@ fun PlayerScreen(
     onPlaybackCompleted: ((String) -> Unit)? = null,
     previousEpisodeId: String? = null,
     onWatchPreviousEpisode: ((String) -> Unit)? = null,
+    onPreviewPreviousEpisode: ((String) -> Unit)? = null,
     nextEpisodeId: String? = null,
     onWatchNextEpisode: ((String) -> Unit)? = null,
+    onPreviewNextEpisode: ((String) -> Unit)? = null,
     remoteMediaUrl: String? = null,
     remoteMediaTitle: String? = null,
     liveChannelDrawerContent: (@Composable (onDismiss: () -> Unit) -> Unit)? = null
@@ -112,17 +121,90 @@ fun PlayerScreen(
     val isLiveStream = mediaId.startsWith("iptv:")
     var showLiveChannelDrawer by remember { mutableStateOf(false) }
     var showChannelOsd by remember { mutableStateOf(false) }
+    var seekOsdText by remember { mutableStateOf<String?>(null) }
+    var seekAccumulatedMs by remember { mutableStateOf(0L) }
+    var drawerAutoHide by remember { mutableStateOf(false) }
+    var channelSwitchKey by remember { mutableStateOf(0) }
+    var showExitConfirmation by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showLiveChannelDrawer) {
-        showLiveChannelDrawer = false
+    LaunchedEffect(mediaId) {
+        showExitConfirmation = false
     }
 
     LaunchedEffect(isLiveStream, mediaId, remoteMediaTitle) {
         if (isLiveStream) {
+            uiState = uiState.copy(controlsVisible = false)
             showChannelOsd = true
             delay(3000L)
             showChannelOsd = false
         }
+    }
+
+    LaunchedEffect(seekOsdText) {
+        if (seekOsdText != null) {
+            delay(1400L)
+            seekOsdText = null
+            seekAccumulatedMs = 0L
+        }
+    }
+
+    LaunchedEffect(channelSwitchKey) {
+        if (channelSwitchKey <= 0) return@LaunchedEffect
+        showLiveChannelDrawer = true
+        drawerAutoHide = true
+        delay(3000L)
+        if (drawerAutoHide) {
+            showLiveChannelDrawer = false
+            drawerAutoHide = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val unregisterSettings = TvRemoteBus.registerSettingsHandler {
+            uiState = uiState.copy(controlsVisible = true)
+            autoHideKey++
+        }
+        onDispose { unregisterSettings() }
+    }
+
+    fun seekByWithOsd(deltaMs: Long) {
+        val current = viewModel.getCurrentPosition()
+        val duration = viewModel.getDuration()
+        val target = if (duration > 0L) {
+            (current + deltaMs).coerceIn(0L, duration)
+        } else {
+            (current + deltaMs).coerceAtLeast(0L)
+        }
+        viewModel.seekTo(target)
+
+        seekAccumulatedMs = if (seekAccumulatedMs != 0L &&
+            (seekAccumulatedMs > 0L) != (deltaMs > 0L)
+        ) {
+            deltaMs
+        } else {
+            seekAccumulatedMs + deltaMs
+        }
+
+        val totalSeconds = kotlin.math.abs(seekAccumulatedMs) / 1000L
+        val sign = if (seekAccumulatedMs >= 0L) "+" else "-"
+        val deltaText = if (totalSeconds < 60L) {
+            totalSeconds.toString()
+        } else {
+            val minutes = totalSeconds / 60L
+            val seconds = totalSeconds % 60L
+            if (totalSeconds == 60L) "60" else "$minutes:${seconds.toString().padStart(2, '0')}"
+        }
+
+        val positionSeconds = target / 1000L
+        val positionHours = positionSeconds / 3600L
+        val positionMinutes = (positionSeconds % 3600L) / 60L
+        val positionSecs = positionSeconds % 60L
+        val timeText = if (positionHours > 0L) {
+            "$positionHours:${positionMinutes.toString().padStart(2, '0')}:${positionSecs.toString().padStart(2, '0')}"
+        } else {
+            "${positionMinutes.toString().padStart(2, '0')}:${positionSecs.toString().padStart(2, '0')}"
+        }
+        seekOsdText = "$timeText/$sign$deltaText"
     }
 
     val hideSystemBars = {
@@ -146,6 +228,8 @@ fun PlayerScreen(
     var showAudioTranscodingDialog by remember { mutableStateOf(false) }
     var pendingStreamingQualitySelection by remember { mutableStateOf<String?>(null) }
     var showMediaInfo by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSkipIntroDialog by remember { mutableStateOf(false) }
     val mediaInfoSnapshot = remember(showMediaInfo, viewModel) {
         if (showMediaInfo) viewModel.getMediaMetadataInfo() else null
     }
@@ -236,11 +320,35 @@ fun PlayerScreen(
                     mediaId = mediaId,
                     initialItemDetails = initialItemDetails,
                     preferredAudioStreamIndex = preferredAudioStreamIndex,
-                    preferredSubtitleStreamIndex = preferredSubtitleStreamIndex
+                    preferredSubtitleStreamIndex = preferredSubtitleStreamIndex,
+                    preferredMediaSourceId = preferredMediaSourceId,
+                    initialSeekPositionMs = initialPositionMs.takeIf { it > 0L }
                 )
             }
             initializedMediaId = mediaId
         } catch (e: Exception) {
+        }
+    }
+
+    LaunchedEffect(initializedMediaId, mediaId) {
+        TvRemotePlaybackBus.playbackCommands.collect { command ->
+            if (initializedMediaId != mediaId) return@collect
+            resetAutoHideTimer()
+            when (command) {
+                TvRemotePlaybackCommand.TogglePlayPause -> {
+                    if (viewModel.isPlayingNow()) viewModel.pause() else viewModel.play()
+                }
+
+                TvRemotePlaybackCommand.Pause -> viewModel.pause()
+                TvRemotePlaybackCommand.Resume -> viewModel.play()
+                TvRemotePlaybackCommand.Stop -> {
+                    viewModel.releasePlayer()
+                    onBackPressed?.invoke()
+                }
+
+                is TvRemotePlaybackCommand.Seek -> viewModel.seekTo(command.positionMs)
+                is TvRemotePlaybackCommand.SetVolume -> viewModel.setVolume(command.volume)
+            }
         }
     }
 
@@ -289,8 +397,41 @@ fun PlayerScreen(
     val hasPlaybackSettings = playerState.isVideoTranscodingAllowed ||
         playerState.isAudioTranscodingAllowed
     val playbackDuration = viewModel.getDuration()
+    var autoSkippedIntroMediaId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(
+        mediaId,
+        playerState.hasStartedPlayback,
+        playerState.customSkipIntroSeconds,
+        playbackDuration
+    ) {
+        val skipSec = playerState.customSkipIntroSeconds
+        if (
+            !isLiveStream &&
+            skipSec > 0 &&
+            playerState.hasStartedPlayback &&
+            autoSkippedIntroMediaId != mediaId
+        ) {
+            val targetMs = skipSec * 1000L
+            val currentPos = viewModel.getCurrentPosition()
+            val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
+            if (canJump && currentPos in 0L until targetMs && currentPos < 15_000L) {
+                autoSkippedIntroMediaId = mediaId
+                viewModel.seekTo(targetMs)
+                Toast.makeText(
+                    context,
+                    "已自动跳过片头 ${PlayerPreferences.formatSkipIntroDuration(skipSec)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else if (currentPos >= targetMs) {
+                autoSkippedIntroMediaId = mediaId
+            }
+        }
+    }
+
     val activeSkippableSegment = remember(
         skipIntroEnabled,
+        playerState.customSkipIntroSeconds,
         playerState.recapStartMs,
         playerState.recapEndMs,
         playerState.introStartMs,
@@ -302,13 +443,31 @@ fun PlayerScreen(
         playbackDuration,
         uiState.currentPosition
     ) {
-        if (!skipIntroEnabled) {
-            null
-        } else {
+        val serverSegment = if (skipIntroEnabled) {
             playerState.findActiveSkippableSegment(
                 positionMs = uiState.currentPosition,
                 durationMs = playbackDuration
             )
+        } else {
+            null
+        }
+        if (serverSegment != null) {
+            serverSegment
+        } else if (!isLiveStream && playerState.customSkipIntroSeconds > 0) {
+            val targetMs = playerState.customSkipIntroSeconds * 1000L
+            val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
+            if (canJump && uiState.currentPosition in 0L until targetMs) {
+                SkippableSegmentAction(
+                    type = SkippableSegmentType.INTRO,
+                    startMs = 0L,
+                    endMs = targetMs,
+                    seekToMs = targetMs
+                )
+            } else {
+                null
+            }
+        } else {
+            null
         }
     }
     val activeCreditsSegment = activeSkippableSegment?.takeIf {
@@ -413,6 +572,7 @@ fun PlayerScreen(
             initialItemDetails = initialItemDetails,
             preferredAudioStreamIndex = preferredAudio,
             preferredSubtitleStreamIndex = preferredSubtitle,
+            preferredMediaSourceId = preferredMediaSourceId,
             initialSeekPositionMs = resumePositionMs,
             startPlayback = shouldResumePlaying
         )
@@ -451,7 +611,9 @@ fun PlayerScreen(
         showSubtitleTrackDialog,
         showStreamingQualityDialog,
         showAudioTranscodingDialog,
-        showMediaInfo
+        showMediaInfo,
+        showSpeedDialog,
+        showSkipIntroDialog
     ) {
         if (
             uiState.controlsVisible ||
@@ -459,7 +621,9 @@ fun PlayerScreen(
             showSubtitleTrackDialog ||
             showStreamingQualityDialog ||
             showAudioTranscodingDialog ||
-            showMediaInfo
+            showMediaInfo ||
+            showSpeedDialog ||
+            showSkipIntroDialog
         ) {
             hideSystemBars()
         }
@@ -493,23 +657,41 @@ fun PlayerScreen(
     }
 
     val dialogboxOpen = showAudioTrackDialog || showSubtitleTrackDialog ||
-        showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo
+        showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo ||
+        showSpeedDialog || showSkipIntroDialog
 
     BackHandler {
         when {
+            showLiveChannelDrawer -> {
+                showLiveChannelDrawer = false
+                drawerAutoHide = false
+            }
+
             dialogboxOpen -> {
                 showAudioTrackDialog = false
                 showSubtitleTrackDialog = false
                 showStreamingQualityDialog = false
                 showAudioTranscodingDialog = false
                 showMediaInfo = false
+                showSpeedDialog = false
+                showSkipIntroDialog = false
             }
+
+            showExitConfirmation -> {
+                showExitConfirmation = false
+            }
+
             uiState.controlsVisible -> {
                 uiState = uiState.copy(controlsVisible = false)
             }
+
             else -> {
-                viewModel.releasePlayer()
-                onBackPressed?.invoke()
+                if (isLiveStream) {
+                    showExitConfirmation = true
+                } else {
+                    viewModel.releasePlayer()
+                    onBackPressed?.invoke()
+                }
             }
         }
     }
@@ -530,6 +712,7 @@ fun PlayerScreen(
 
                 val dialogOpen = showAudioTrackDialog || showSubtitleTrackDialog ||
                     showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo ||
+                    showSpeedDialog || showSkipIntroDialog ||
                     showLiveChannelDrawer
                 if (dialogOpen) return@onPreviewKeyEvent false
 
@@ -537,18 +720,33 @@ fun PlayerScreen(
                     when (event.key) {
                         Key.DirectionUp, Key.ChannelUp -> {
                             previousEpisodeId?.takeIf { it.isNotBlank() }?.let { prev ->
-                                onWatchPreviousEpisode?.invoke(prev)
+                                if (liveChannelDrawerContent != null && onPreviewPreviousEpisode != null) {
+                                    drawerAutoHide = false
+                                    showLiveChannelDrawer = true
+                                    onPreviewPreviousEpisode?.invoke(prev)
+                                } else {
+                                    onWatchPreviousEpisode?.invoke(prev)
+                                    showChannelOsd = true
+                                }
                             }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionDown, Key.ChannelDown -> {
                             nextEpisodeId?.takeIf { it.isNotBlank() }?.let { next ->
-                                onWatchNextEpisode?.invoke(next)
+                                if (liveChannelDrawerContent != null && onPreviewNextEpisode != null) {
+                                    drawerAutoHide = false
+                                    showLiveChannelDrawer = true
+                                    onPreviewNextEpisode?.invoke(next)
+                                } else {
+                                    onWatchNextEpisode?.invoke(next)
+                                    showChannelOsd = true
+                                }
                             }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionLeft, Key.DirectionRight -> {
                             if (liveChannelDrawerContent != null) {
+                                drawerAutoHide = false
                                 showLiveChannelDrawer = true
                             }
                             return@onPreviewKeyEvent true
@@ -575,15 +773,11 @@ fun PlayerScreen(
                             true
                         }
                         Key.DirectionLeft -> {
-                            resetAutoHideTimer()
-                            viewModel.seekBackward()
-                            uiState = uiState.copy(controlsVisible = true)
+                            seekByWithOsd(-seekBackwardSeconds * 1000L)
                             true
                         }
                         Key.DirectionRight -> {
-                            resetAutoHideTimer()
-                            viewModel.seekForward()
-                            uiState = uiState.copy(controlsVisible = true)
+                            seekByWithOsd(seekForwardSeconds * 1000L)
                             true
                         }
                         Key.DirectionUp, Key.DirectionDown -> {
@@ -630,7 +824,8 @@ fun PlayerScreen(
         )
 
         if (uiState.controlsVisible && !showAudioTrackDialog && !showSubtitleTrackDialog &&
-            !showStreamingQualityDialog && !showAudioTranscodingDialog && !showMediaInfo
+            !showStreamingQualityDialog && !showAudioTranscodingDialog && !showMediaInfo &&
+            !showSpeedDialog && !showSkipIntroDialog
         ) {
             ControlsOverlay(
                 title = playerState.mediaTitle,
@@ -715,6 +910,18 @@ fun PlayerScreen(
                 },
                 seekBackwardSeconds = seekBackwardSeconds,
                 seekForwardSeconds = seekForwardSeconds,
+                playbackSpeed = playerState.playbackSpeed,
+                showSpeedButton = !isLiveStream,
+                onShowSpeedSelection = {
+                    resetAutoHideTimer()
+                    showSpeedDialog = true
+                },
+                customSkipIntroSeconds = playerState.customSkipIntroSeconds,
+                showSkipIntroButton = !isLiveStream,
+                onShowSkipIntroSettings = {
+                    resetAutoHideTimer()
+                    showSkipIntroDialog = true
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -897,6 +1104,44 @@ fun PlayerScreen(
             }
         )
 
+        PlaybackSpeedSelectionDialog(
+            isVisible = showSpeedDialog,
+            currentSpeed = playerState.playbackSpeed,
+            onSpeedSelected = { speed ->
+                viewModel.setPlaybackSpeed(speed)
+                showSpeedDialog = false
+                resetAutoHideTimer()
+                Toast.makeText(
+                    context,
+                    "播放速度：${PlayerPreferences.formatPlaybackSpeed(speed)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { showSpeedDialog = false }
+        )
+
+        SkipIntroSelectionDialog(
+            isVisible = showSkipIntroDialog,
+            currentSkipSeconds = playerState.customSkipIntroSeconds,
+            currentPositionMs = uiState.currentPosition,
+            serverIntroEndMs = playerState.introEndMs,
+            onSetSkipIntroSeconds = { seconds ->
+                viewModel.setCustomSkipIntroSeconds(context, seconds)
+                resetAutoHideTimer()
+                val msg = if (seconds > 0) {
+                    "已设置跳过片头：${PlayerPreferences.formatSkipIntroDuration(seconds)}"
+                } else {
+                    "已关闭跳过片头"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onSkipIntroNow = { targetMs ->
+                viewModel.seekTo(targetMs)
+                resetAutoHideTimer()
+            },
+            onDismiss = { showSkipIntroDialog = false }
+        )
+
         if (playerState.isLoading && !dialogboxOpen) {
             Box(
                 modifier = Modifier
@@ -917,6 +1162,48 @@ fun PlayerScreen(
                 MediaInfoDialog(
                     mediaInfo = mediaInfo,
                     onDismiss = { showMediaInfo = false }
+                )
+            }
+        }
+
+        if (showExitConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirmation = false },
+                title = { Text(text = stringResource(R.string.player_exit_title)) },
+                text = { Text(text = stringResource(R.string.player_exit_message)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showExitConfirmation = false
+                        viewModel.releasePlayer()
+                        onBackPressed?.invoke()
+                    }) {
+                        Text(text = stringResource(R.string.ok))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirmation = false }) {
+                        Text(text = stringResource(R.string.cancel))
+                    }
+                }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = seekOsdText != null && !uiState.controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xCC0D1219)
+            ) {
+                Text(
+                    text = seekOsdText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp)
                 )
             }
         }
@@ -958,6 +1245,7 @@ fun PlayerScreen(
             ) {
                 liveChannelDrawerContent {
                     showLiveChannelDrawer = false
+                    drawerAutoHide = false
                 }
             }
         }

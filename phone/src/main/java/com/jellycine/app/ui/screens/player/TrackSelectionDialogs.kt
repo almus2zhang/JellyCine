@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -67,6 +69,284 @@ import com.jellycine.data.model.AudioTranscodeMode
 import com.jellycine.player.core.AudioTrackInfo
 import com.jellycine.player.core.SubtitleTrackInfo
 import com.jellycine.player.preferences.PlayerPreferences
+
+@Composable
+fun PlaybackSpeedSelectionDialog(
+    isVisible: Boolean,
+    currentSpeed: Float,
+    onSpeedSelected: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!isVisible) return
+
+    val speedOptions = PlayerPreferences.PLAYBACK_SPEED_OPTIONS
+    TrackSelectionDialog(
+        title = "倍速播放",
+        helperText = "选择视频播放速度",
+        itemCountLabel = "档位",
+        icon = Icons.Outlined.Speed,
+        accentColor = Color(0xFF00A9D6),
+        tracks = speedOptions,
+        currentTrack = speedOptions.minByOrNull { kotlin.math.abs(it - currentSpeed) } ?: 1.0f,
+        onTrackSelected = { key ->
+            key.toFloatOrNull()?.let(onSpeedSelected)
+        },
+        onDismiss = onDismiss,
+        trackKey = { speed -> speed.toString() },
+        isTrackSelected = { speed, selected ->
+            selected != null && kotlin.math.abs(speed - selected) < 0.001f
+        },
+        trackDisplayInfo = { speed ->
+            TrackDisplayInfo(
+                title = PlayerPreferences.formatPlaybackSpeed(speed),
+                subtitle = when {
+                    kotlin.math.abs(speed - 1.0f) < 0.001f -> "正常速度"
+                    speed < 1.0f -> "慢速播放"
+                    else -> "加速播放"
+                },
+                description = ""
+            )
+        }
+    )
+}
+
+@Composable
+fun SkipIntroDialog(
+    isVisible: Boolean,
+    currentSkipSeconds: Int,
+    currentPositionMs: Long,
+    serverIntroEndMs: Long?,
+    onSetSkipIntroSeconds: (Int) -> Unit,
+    onSkipIntroNow: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!isVisible) return
+
+    val accentColor = Color(0xFF10B981)
+    val effectiveSkipTargetMs = when {
+        currentSkipSeconds > 0 -> currentSkipSeconds * 1000L
+        serverIntroEndMs != null && serverIntroEndMs > 0L -> serverIntroEndMs
+        else -> 0L
+    }
+    val canSkipNow = effectiveSkipTargetMs > currentPositionMs + 1000L
+    val currentPosSec = (currentPositionMs / 1000L).toInt()
+        .coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        HideSystemBarsForDialogWindow()
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.64f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            BoxWithConstraints {
+                val isLandscape = maxWidth > maxHeight
+                val dialogWidthFraction = if (isLandscape) 0.62f else 0.88f
+                val dialogMaxWidth: Dp = if (isLandscape) 420.dp else 460.dp
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth(dialogWidthFraction)
+                        .widthIn(max = dialogMaxWidth)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    shape = RoundedCornerShape(24.dp),
+                    tonalElevation = 12.dp,
+                    shadowElevation = 22.dp,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = accentColor.copy(alpha = 0.25f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        DialogHeader(
+                            title = "跳过片头",
+                            helperText = if (currentSkipSeconds > 0) {
+                                "当前已设为 ${PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds)}，本剧后续剧集自动跳过"
+                            } else {
+                                "设置片头时长后，同剧集后续播放自动跳过片头"
+                            },
+                            itemCountLabel = "",
+                            icon = Icons.Filled.FastForward,
+                            accentColor = accentColor,
+                            trackCount = 0,
+                            onClose = onDismiss
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                        if (canSkipNow) {
+                            Surface(
+                                onClick = {
+                                    onSkipIntroNow(effectiveSkipTargetMs)
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = accentColor,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.FastForward,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "立即跳过片头（跳至 ${PlayerPreferences.formatSkipIntroDuration((effectiveSkipTargetMs / 1000L).toInt())}）",
+                                        color = Color.Black,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (currentPosSec in 5..PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS) {
+                            Surface(
+                                onClick = {
+                                    onSetSkipIntroSeconds(currentPosSec)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = accentColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "以当前时间设为片头（${PlayerPreferences.formatSkipIntroDuration(currentPosSec)}）",
+                                        color = accentColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        // Fine-tune stepper
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(-15 to "-15s", -5 to "-5s").forEach { (delta, label) ->
+                                Surface(
+                                    onClick = { onSetSkipIntroSeconds((currentSkipSeconds + delta).coerceAtLeast(0)) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (currentSkipSeconds > 0) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            listOf(5 to "+5s", 15 to "+15s").forEach { (delta, label) ->
+                                Surface(
+                                    onClick = {
+                                        onSetSkipIntroSeconds(
+                                            (currentSkipSeconds + delta).coerceAtMost(PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Preset chips
+                        val presets = PlayerPreferences.SKIP_INTRO_PRESET_SECONDS
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            presets.chunked(4).forEach { rowPresets ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowPresets.forEach { presetSec ->
+                                        val isSelected = currentSkipSeconds == presetSec
+                                        Surface(
+                                            onClick = { onSetSkipIntroSeconds(presetSec) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (isSelected) accentColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (presetSec == 0) "关闭" else "${presetSec}秒",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                    repeat(4 - rowPresets.size) {
+                                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun AudioTrackSelectionDialog(

@@ -48,6 +48,10 @@ import coil3.request.ImageRequest
 import com.jellycine.shared.R
 import com.jellycine.detail.SpatializationResult
 import com.jellycine.player.core.ChapterMarker
+import com.jellycine.player.preferences.PlayerPreferences
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -86,10 +90,26 @@ fun ControlsOverlay(
     canPlayNextEpisode: Boolean = false,
     onPlayPreviousEpisode: () -> Unit = {},
     onPlayNextEpisode: () -> Unit = {},
-    onScrubStateChange: (Boolean) -> Unit = {}
+    onScrubStateChange: (Boolean) -> Unit = {},
+    playbackSpeed: Float = 1.0f,
+    showSpeedButton: Boolean = true,
+    onShowSpeedSelection: () -> Unit = {},
+    customSkipIntroSeconds: Int = 0,
+    showSkipIntroButton: Boolean = true,
+    onShowSkipIntroSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val playPauseFocus = remember { FocusRequester() }
+    var currentClockText by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    LaunchedEffect(Unit) {
+        val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            currentClockText = formatter.format(Date())
+            delay(1000L)
+        }
+    }
 
     val overlayGradient = remember {
         Brush.verticalGradient(
@@ -156,6 +176,33 @@ fun ControlsOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        // Top-right current system time
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 48.dp, top = 32.dp)
+                .background(
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Schedule,
+                contentDescription = "Current Time",
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = currentClockText,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         Row(
@@ -266,6 +313,35 @@ fun ControlsOverlay(
                         }
                     }
                     Spacer(modifier = Modifier.width(10.dp))
+                }
+
+                if (showSkipIntroButton) {
+                    val skipIntroActive = customSkipIntroSeconds > 0
+                    TvTextActionButton(
+                        text = if (skipIntroActive) {
+                            "片头 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
+                        } else {
+                            "跳过片头"
+                        },
+                        isHighlighted = skipIntroActive,
+                        highlightColor = Color(0xFF10B981),
+                        onClick = onShowSkipIntroSettings
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                if (showSpeedButton) {
+                    val isCustomSpeed = abs(playbackSpeed - 1.0f) > 0.001f
+                    TvTextActionButton(
+                        text = if (isCustomSpeed) {
+                            PlayerPreferences.formatPlaybackSpeed(playbackSpeed)
+                        } else {
+                            "倍速"
+                        },
+                        isHighlighted = isCustomSpeed,
+                        highlightColor = Color(0xFF00A9D6),
+                        onClick = onShowSpeedSelection
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
 
                 TvSmallActionButton(
@@ -434,6 +510,55 @@ private fun TvIconButton(
             contentDescription = contentDescription,
             tint = tint,
             modifier = iconModifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+private fun TvTextActionButton(
+    text: String,
+    isHighlighted: Boolean = false,
+    highlightColor: Color = Color(0xFF00A9D6),
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                            onClick()
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            }
+            .focusable()
+            .background(
+                color = when {
+                    isFocused -> Color.White.copy(alpha = 0.24f)
+                    isHighlighted -> highlightColor.copy(alpha = 0.25f)
+                    else -> Color.White.copy(alpha = 0.12f)
+                },
+                shape = RoundedCornerShape(999.dp)
+            )
+            .then(
+                if (isFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(999.dp))
+                else Modifier
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (isFocused) Color.White else if (isHighlighted) Color.White else Color.White.copy(alpha = 0.9f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

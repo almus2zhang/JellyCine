@@ -15,7 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,10 +49,16 @@ import androidx.compose.ui.unit.sp
 internal fun DetailHeroActions(
     playButtonText: String,
     isFavorite: Boolean,
+    audioLabel: String,
+    subtitleLabel: String,
     playFocusRequester: FocusRequester,
     favoriteFocusRequester: FocusRequester,
+    audioFocusRequester: FocusRequester,
+    subtitleFocusRequester: FocusRequester,
     onPlayClick: () -> Unit,
     onFavoriteClick: () -> Unit,
+    onAudioClick: () -> Unit,
+    onSubtitleClick: () -> Unit,
     onDownPressed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -66,6 +74,7 @@ internal fun DetailHeroActions(
             focusRequester = playFocusRequester,
             focusProperties = {
                 right = favoriteFocusRequester
+                left = subtitleFocusRequester
             },
             onDownPressed = onDownPressed,
             onClick = onPlayClick
@@ -78,9 +87,36 @@ internal fun DetailHeroActions(
             focusRequester = favoriteFocusRequester,
             focusProperties = {
                 left = playFocusRequester
+                right = audioFocusRequester
             },
             onDownPressed = onDownPressed,
             onClick = onFavoriteClick
+        )
+
+        HeroPillButton(
+            text = audioLabel,
+            icon = Icons.Rounded.Audiotrack,
+            isPrimary = false,
+            focusRequester = audioFocusRequester,
+            focusProperties = {
+                left = favoriteFocusRequester
+                right = subtitleFocusRequester
+            },
+            onDownPressed = onDownPressed,
+            onClick = onAudioClick
+        )
+
+        HeroPillButton(
+            text = subtitleLabel,
+            icon = Icons.Rounded.Subtitles,
+            isPrimary = false,
+            focusRequester = subtitleFocusRequester,
+            focusProperties = {
+                left = audioFocusRequester
+                right = playFocusRequester
+            },
+            onDownPressed = onDownPressed,
+            onClick = onSubtitleClick
         )
     }
 }

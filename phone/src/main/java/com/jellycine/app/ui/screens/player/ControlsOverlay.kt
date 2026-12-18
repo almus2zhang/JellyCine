@@ -11,9 +11,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,10 @@ import com.jellycine.shared.R
 import com.jellycine.detail.SpatializationResult
 import com.jellycine.player.core.ChapterMarker
 import com.jellycine.player.core.PlayerConstants.PROGRESS_BAR_HEIGHT_DP
+import com.jellycine.player.preferences.PlayerPreferences
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -103,10 +110,26 @@ fun ControlsOverlay(
     onScrubStateChange: (Boolean) -> Unit = {},
     onToggleOrientation: () -> Unit = {},
     onToggleAutoRotation: (() -> Unit)? = null,
-    onSendToDesktop: (() -> Unit)? = null
+    onSendToDesktop: (() -> Unit)? = null,
+    playbackSpeed: Float = 1.0f,
+    showSpeedButton: Boolean = true,
+    onShowSpeedSelection: () -> Unit = {},
+    customSkipIntroSeconds: Int = 0,
+    showSkipIntroButton: Boolean = true,
+    onShowSkipIntroSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var scrubPreviewProgress by remember { mutableStateOf<Float?>(null) }
+    var currentClockText by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    LaunchedEffect(Unit) {
+        val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            currentClockText = formatter.format(Date())
+            delay(1000L)
+        }
+    }
     val overlayGradient = remember {
         Brush.verticalGradient(
             listOf(
@@ -160,7 +183,10 @@ fun ControlsOverlay(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!isLocked) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -195,104 +221,139 @@ fun ControlsOverlay(
                     }
                 }
 
-                // Action buttons
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Media Information Button
-                    IconButton(onClick = onShowMediaInfo) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Media Information",
-                            tint = Color(0xFF4CAF50),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    if (canDeleteMedia) {
-                        IconButton(onClick = onDeleteMedia) {
+                // Action buttons + Clock + Lock
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Media Information Button
+                        IconButton(onClick = onShowMediaInfo) {
                             Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = stringResource(R.string.media_delete_title),
-                                tint = Color(0xFFFF6B6B),
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Media Information",
+                                tint = Color(0xFF4CAF50),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        if (canDeleteMedia) {
+                            IconButton(onClick = onDeleteMedia) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.media_delete_title),
+                                    tint = Color(0xFFFF6B6B),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        IconButton(onClick = onCycleAspectRatio) {
+                            Icon(
+                                imageVector = Icons.Outlined.AspectRatio,
+                                contentDescription = "Aspect Ratio",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(onClick = onEnterPip) {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureInPictureAlt,
+                                contentDescription = stringResource(R.string.player_pip),
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    onClick = onToggleOrientation,
+                                    onLongClick = onToggleAutoRotation
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ScreenRotation,
+                                contentDescription = stringResource(R.string.player_toggle_orientation),
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        if (onSendToDesktop != null) {
+                            IconButton(onClick = onSendToDesktop) {
+                                Icon(
+                                    imageVector = Icons.Outlined.InstallMobile,
+                                    contentDescription = stringResource(R.string.shortcut_send_to_desktop),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        if (showPlaybackSettingsButton) {
+                            IconButton(onClick = onShowPlaybackSettings) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Playback Settings ($currentStreamingQuality)",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        IconButton(onClick = onShowAudioTrackSelection) {
+                            Icon(
+                                imageVector = Icons.Outlined.Audiotrack,
+                                contentDescription = "Audio Tracks",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(onClick = onShowSubtitleTrackSelection) {
+                            Icon(
+                                imageVector = Icons.Rounded.ClosedCaption,
+                                contentDescription = "Subtitle Track Selection (CC)",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(onClick = onShowSubtitleSettings) {
+                            Icon(
+                                imageVector = Icons.Outlined.Subtitles,
+                                contentDescription = "Subtitle Settings",
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onCycleAspectRatio) {
-                        Icon(
-                            imageVector = Icons.Outlined.AspectRatio,
-                            contentDescription = "Aspect Ratio",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    IconButton(onClick = onEnterPip) {
-                        Icon(
-                            imageVector = Icons.Outlined.PictureInPictureAlt,
-                            contentDescription = stringResource(R.string.player_pip),
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Box(
+
+                    // Current system clock time
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onClick = onToggleOrientation,
-                                onLongClick = onToggleAutoRotation
-                            ),
-                        contentAlignment = Alignment.Center
+                            .background(
+                                color = Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ScreenRotation,
-                            contentDescription = stringResource(R.string.player_toggle_orientation),
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = "Current Time",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = currentClockText,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                    if (onSendToDesktop != null) {
-                        IconButton(onClick = onSendToDesktop) {
-                            Icon(
-                                imageVector = Icons.Outlined.InstallMobile,
-                                contentDescription = stringResource(R.string.shortcut_send_to_desktop),
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    if (showPlaybackSettingsButton) {
-                        IconButton(onClick = onShowPlaybackSettings) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Playback Settings ($currentStreamingQuality)",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    IconButton(onClick = onShowAudioTrackSelection) {
-                        Icon(
-                            imageVector = Icons.Outlined.Audiotrack,
-                            contentDescription = "Audio Tracks",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    IconButton(onClick = onShowSubtitleTrackSelection) {
-                        Icon(
-                            imageVector = Icons.Rounded.ClosedCaption,
-                            contentDescription = "Subtitle Track Selection (CC)",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    IconButton(onClick = onShowSubtitleSettings) {
-                        Icon(
-                            imageVector = Icons.Outlined.Subtitles,
-                            contentDescription = "Subtitle Settings",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+
                     IconButton(onClick = onToggleLock) {
                         Icon(
                             imageVector = Icons.Outlined.LockOpen,
@@ -304,13 +365,41 @@ fun ControlsOverlay(
                 }
             } else {
                 Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onToggleLock) {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = "Unlock",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .background(
+                                color = Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = "Current Time",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = currentClockText,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    IconButton(onClick = onToggleLock) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Unlock",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         }
@@ -511,6 +600,72 @@ fun ControlsOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (showSkipIntroButton) {
+                            val skipIntroActive = customSkipIntroSeconds > 0
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        color = if (skipIntroActive) {
+                                            Color(0xFF10B981).copy(alpha = 0.28f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.16f)
+                                        }
+                                    )
+                                    .clickable(onClick = onShowSkipIntroSettings)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.FastForward,
+                                    contentDescription = "跳过片头",
+                                    tint = if (skipIntroActive) Color(0xFF6EE7B7) else Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (skipIntroActive) {
+                                        "片头 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
+                                    } else {
+                                        "跳过片头"
+                                    },
+                                    color = if (skipIntroActive) Color(0xFF6EE7B7) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (showSpeedButton) {
+                            val isCustomSpeed = abs(playbackSpeed - 1.0f) > 0.001f
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        color = if (isCustomSpeed) {
+                                            Color(0xFF00A9D6).copy(alpha = 0.30f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.16f)
+                                        }
+                                    )
+                                    .clickable(onClick = onShowSpeedSelection)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (isCustomSpeed) {
+                                        PlayerPreferences.formatPlaybackSpeed(playbackSpeed)
+                                    } else {
+                                        "倍速"
+                                    },
+                                    color = if (isCustomSpeed) Color(0xFF7DD3FC) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
                         if (hdrBadgeLabel.isNotBlank()) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),

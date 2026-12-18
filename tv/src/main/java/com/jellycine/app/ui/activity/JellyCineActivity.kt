@@ -28,6 +28,7 @@ import com.jellycine.shared.ui.theme.JellyCineTheme
 import com.jellycine.app.ui.navigation.AppNavigation
 import com.jellycine.app.ui.splash.SplashScreen
 import com.jellycine.app.ui.splash.SplashViewModel
+import com.jellycine.app.ui.remote.TvRemoteKeyDispatcher
 import com.jellycine.auth.AuthStateManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -43,6 +44,13 @@ class JellyCineActivity : ComponentActivity() {
 
     private val appPrefs by lazy {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+    }
+
+    private val tvRemoteKeyDispatcher by lazy { TvRemoteKeyDispatcher(this) }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (tvRemoteKeyDispatcher.dispatch(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun attachBaseContext(newBase: Context) {

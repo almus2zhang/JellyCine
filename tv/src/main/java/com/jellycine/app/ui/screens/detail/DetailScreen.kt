@@ -42,6 +42,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jellycine.shared.R
+import com.jellycine.shared.preferences.Preferences
 import com.jellycine.shared.util.image.JellyfinPosterImage
 import com.jellycine.shared.util.image.imageTagFor
 import com.jellycine.data.model.BaseItemDto
@@ -83,6 +84,7 @@ fun DetailScreenContainer(
     var availableNextEpisodeId by remember { mutableStateOf<String?>(null) }
     var preferredAudioStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var preferredSubtitleStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var preferredMediaSourceId by remember { mutableStateOf<String?>(null) }
     var trackSelectionSyncVersion by rememberSaveable { mutableStateOf(0) }
 
     // Navigation state
@@ -105,6 +107,34 @@ fun DetailScreenContainer(
         preferredSubtitleStreamIndex = subtitleStreamIndex
         playbackItemId = activeItemId
         showPlayer = true
+    }
+
+    fun startSeriesPlayback(
+        series: BaseItemDto,
+        audioStreamIndex: Int?,
+        subtitleStreamIndex: Int?
+    ) {
+        val seriesId = series.id ?: return
+        scope.launch {
+            val episodes = mediaRepository.getEpisodes(seriesId = seriesId)
+                .getOrNull()
+                .orEmpty()
+                .sortedBy { it.indexNumber ?: 0 }
+            if (episodes.isEmpty()) {
+                startPlaybackForItem(series, seriesId, audioStreamIndex, subtitleStreamIndex)
+                return@launch
+            }
+            val target = episodes.firstOrNull {
+                (it.userData?.playbackPositionTicks ?: 0L) > 0L && it.userData?.played != true
+            } ?: episodes.firstOrNull { it.userData?.played != true }
+            ?: episodes.first()
+            startPlaybackForItem(
+                targetItem = target,
+                fallbackItemId = target.id ?: seriesId,
+                audioStreamIndex = audioStreamIndex,
+                subtitleStreamIndex = subtitleStreamIndex
+            )
+        }
     }
 
     val handleBackNavigation: () -> Unit = {
@@ -162,7 +192,11 @@ fun DetailScreenContainer(
                         episodeError = exception.message
                         isEpisodeLoading = false
                     } else {
-                        error = exception.message
+                        // 版本条目可能在服务器上不是独立条目：此时保持当前详情页，
+                        // 播放阶段会直接使用已选中的媒体源（mediaSourceId）。
+                        if (preferredMediaSourceId.isNullOrBlank()) {
+                            error = exception.message
+                        }
                         isLoading = false
                     }
                 }
@@ -171,6 +205,7 @@ fun DetailScreenContainer(
     }
 
     LaunchedEffect(itemId) {
+        preferredMediaSourceId = null
         try {
             if (item == null) {
                 isLoading = true
@@ -287,6 +322,7 @@ fun DetailScreenContainer(
                 initialItemDetails = initialPlaybackItemDetails,
                 preferredAudioStreamIndex = preferredAudioStreamIndex,
                 preferredSubtitleStreamIndex = preferredSubtitleStreamIndex,
+                preferredMediaSourceId = preferredMediaSourceId,
                 onPreferredStreamIndexesChanged = { audioStreamIndex, subtitleStreamIndex ->
                     preferredAudioStreamIndex = audioStreamIndex
                     preferredSubtitleStreamIndex = subtitleStreamIndex
@@ -334,12 +370,20 @@ fun DetailScreenContainer(
                                     trackSelectionSyncVersion = trackSelectionSyncVersion,
                                     onBackPressed = handleBackNavigation,
                                     onPlayClick = { audioStreamIndex, subtitleStreamIndex ->
-                                        startPlaybackForItem(
-                                            targetItem = currentItem,
-                                            fallbackItemId = itemId,
-                                            audioStreamIndex = audioStreamIndex,
-                                            subtitleStreamIndex = subtitleStreamIndex
-                                        )
+                                        if (currentItem.type == "Series") {
+                                            startSeriesPlayback(
+                                                series = currentItem,
+                                                audioStreamIndex = audioStreamIndex,
+                                                subtitleStreamIndex = subtitleStreamIndex
+                                            )
+                                        } else {
+                                            startPlaybackForItem(
+                                                targetItem = currentItem,
+                                                fallbackItemId = itemId,
+                                                audioStreamIndex = audioStreamIndex,
+                                                subtitleStreamIndex = subtitleStreamIndex
+                                            )
+                                        }
                                     },
                                     onPreferredStreamIndexesChanged = { audioStreamIndex, subtitleStreamIndex ->
                                         preferredAudioStreamIndex = audioStreamIndex
@@ -349,6 +393,9 @@ fun DetailScreenContainer(
                                         onNavigateToDetail(selectedItemId)
                                     },
                                     onVersionItemSelected = ::selectLocalVersion,
+                                    onPreferredMediaSourceIdChanged = { mediaSourceId ->
+                                        preferredMediaSourceId = mediaSourceId
+                                    },
                                     onPersonClick = { personId ->
                                         onNavigateToPerson(personId)
                                     },
@@ -393,6 +440,9 @@ fun DetailScreenContainer(
                                                 onNavigateToDetail(selectedItemId)
                                             },
                                             onVersionItemSelected = ::selectLocalVersion,
+                                            onPreferredMediaSourceIdChanged = { mediaSourceId ->
+                                                preferredMediaSourceId = mediaSourceId
+                                            },
                                             onPersonClick = { personId ->
                                                 onNavigateToPerson(personId)
                                             },
@@ -427,6 +477,7 @@ fun DetailScreen(
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
     onSimilarItemClick: (String) -> Unit = {},
     onVersionItemSelected: (String) -> Unit = {},
+    onPreferredMediaSourceIdChanged: (String?) -> Unit = {},
     onPersonClick: (String) -> Unit = {},
     onSeasonClick: (String, String, String?, String?, String?) -> Unit = { _, _, _, _, _ -> }
 ) {
@@ -440,6 +491,7 @@ fun DetailScreen(
         onPreferredStreamIndexesChanged = onPreferredStreamIndexesChanged,
         onSimilarItemClick = onSimilarItemClick,
         onVersionItemSelected = onVersionItemSelected,
+        onPreferredMediaSourceIdChanged = onPreferredMediaSourceIdChanged,
         onPersonClick = onPersonClick,
         onSeasonClick = onSeasonClick
     )
@@ -651,6 +703,10 @@ internal fun SeasonsSection(
     var isLoadingEpisodes by remember { mutableStateOf(false) }
     val episodeListState = rememberLazyListState()
     val seasonFocusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+    val preferences = remember { Preferences(context) }
+    val noImageMode by preferences.NoImageModeEnabled()
+        .collectAsState(initial = preferences.isNoImageModeEnabled())
 
     LaunchedEffect(seriesId) {
         isLoadingSeasons = true
@@ -829,6 +885,7 @@ internal fun SeasonsSection(
                         SeasonEpisodeRow(
                             episode = episode,
                             mediaRepository = mediaRepository,
+                            noImageMode = noImageMode,
                             onClick = {
                                 episode.id?.let { episodeId ->
                                     onEpisodeClick(episodeId)
@@ -852,6 +909,7 @@ internal fun SeasonsSection(
 private fun SeasonEpisodeRow(
     episode: BaseItemDto,
     mediaRepository: MediaRepository,
+    noImageMode: Boolean = false,
     onClick: () -> Unit = {},
     onLeftPressed: (() -> Unit)? = null,
     onDownPressed: (() -> Unit)? = null
@@ -859,7 +917,8 @@ private fun SeasonEpisodeRow(
     val context = LocalContext.current
     var episodeImageUrl by remember(episode.id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(episode.id) {
+    LaunchedEffect(episode.id, noImageMode) {
+        if (noImageMode) return@LaunchedEffect
         episodeImageUrl = com.jellycine.shared.util.image.getBackdrop(
             episode = episode,
             mediaRepository = mediaRepository,
@@ -898,33 +957,35 @@ private fun SeasonEpisodeRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top
         ) {
-            Box(
-                modifier = Modifier
-                    .width(180.dp)
-                    .height(100.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1E1E1E))
-            ) {
-                JellyfinPosterImage(
-                    context = context,
-                    imageUrl = episodeImageUrl,
-                    contentDescription = episode.name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-                Text(
-                    text = "S${episode.parentIndexNumber ?: 1}: E${episode.indexNumber ?: 1}",
-                    fontSize = 11.sp,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
+            if (!noImageMode) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .background(
-                            Color.Black.copy(alpha = 0.7f),
-                            RoundedCornerShape(topEnd = 6.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                )
+                        .width(180.dp)
+                        .height(100.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1E1E1E))
+                ) {
+                    JellyfinPosterImage(
+                        context = context,
+                        imageUrl = episodeImageUrl,
+                        contentDescription = episode.name,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                    Text(
+                        text = "S${episode.parentIndexNumber ?: 1}: E${episode.indexNumber ?: 1}",
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .background(
+                                Color.Black.copy(alpha = 0.7f),
+                                RoundedCornerShape(topEnd = 6.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
             }
 
             Column(
@@ -932,7 +993,11 @@ private fun SeasonEpisodeRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = episode.name ?: "Episode ${episode.indexNumber ?: ""}",
+                    text = if (noImageMode) {
+                        "${episode.indexNumber ?: ""}. ${episode.name ?: "Episode ${episode.indexNumber ?: ""}"}"
+                    } else {
+                        episode.name ?: "Episode ${episode.indexNumber ?: ""}"
+                    },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,

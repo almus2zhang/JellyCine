@@ -99,6 +99,7 @@ internal fun PlayerScreenEffects(
     remoteMediaTitle: String?,
     preferredAudioStreamIndex: Int?,
     preferredSubtitleStreamIndex: Int?,
+    preferredMediaSourceId: String? = null,
     viewModel: PlayerViewModel,
     onPlaybackCompleted: ((String) -> Unit)?,
     preferredStreamIndexes: PreferredStreamIndexes,
@@ -113,6 +114,8 @@ internal fun PlayerScreenEffects(
     showStreamingQualityDialog: Boolean,
     showAudioTranscodingDialog: Boolean,
     showMediaInfo: Boolean,
+    showSpeedDialog: Boolean = false,
+    showSkipIntroDialog: Boolean = false,
     autoHideKey: Int,
     isScrubbing: Boolean,
     hideSystemBars: () -> Unit,
@@ -276,7 +279,8 @@ internal fun PlayerScreenEffects(
                     mediaId = mediaId,
                     initialItemDetails = initialItemDetails,
                     preferredAudioStreamIndex = preferredAudioStreamIndex,
-                    preferredSubtitleStreamIndex = preferredSubtitleStreamIndex
+                    preferredSubtitleStreamIndex = preferredSubtitleStreamIndex,
+                    preferredMediaSourceId = preferredMediaSourceId
                 )
             }
             onInitializedMediaIdChange(initializationKey)
@@ -372,7 +376,9 @@ internal fun PlayerScreenEffects(
         showSubtitleTrackDialog,
         showStreamingQualityDialog,
         showAudioTranscodingDialog,
-        showMediaInfo
+        showMediaInfo,
+        showSpeedDialog,
+        showSkipIntroDialog
     ) {
         if (
             uiStateProvider().controlsVisible ||
@@ -380,7 +386,9 @@ internal fun PlayerScreenEffects(
             showSubtitleTrackDialog ||
             showStreamingQualityDialog ||
             showAudioTranscodingDialog ||
-            showMediaInfo
+            showMediaInfo ||
+            showSpeedDialog ||
+            showSkipIntroDialog
         ) {
             hideSystemBars()
         }
@@ -429,7 +437,10 @@ internal fun BoxScope.PlayerOverlayHost(
     onToggleOrientation: () -> Unit = {},
     onToggleAutoRotation: (() -> Unit)? = null,
     onEnterPip: () -> Unit = {},
-    onDeleteMedia: () -> Unit = {}
+    onDeleteMedia: () -> Unit = {},
+    isLiveStream: Boolean = false,
+    onShowSpeedDialog: () -> Unit = {},
+    onShowSkipIntroDialog: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = context as? Activity
@@ -621,6 +632,18 @@ internal fun BoxScope.PlayerOverlayHost(
             onDeleteMedia = {
                 resetAutoHideTimer()
                 onDeleteMedia()
+            },
+            playbackSpeed = playerState.playbackSpeed,
+            showSpeedButton = !isLiveStream,
+            onShowSpeedSelection = {
+                resetAutoHideTimer()
+                onShowSpeedDialog()
+            },
+            customSkipIntroSeconds = playerState.customSkipIntroSeconds,
+            showSkipIntroButton = !isLiveStream,
+            onShowSkipIntroSettings = {
+                resetAutoHideTimer()
+                onShowSkipIntroDialog()
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -866,6 +889,9 @@ internal fun PlayerDialogsHost(
     showStreamingQualityDialog: Boolean,
     showAudioTranscodingDialog: Boolean,
     showMediaInfo: Boolean,
+    showSpeedDialog: Boolean = false,
+    showSkipIntroDialog: Boolean = false,
+    currentPositionMs: Long = 0L,
     availableStreamingQualityOptions: List<String>,
     currentStreamingQuality: String,
     currentAudioTranscodeMode: AudioTranscodeMode,
@@ -878,13 +904,18 @@ internal fun PlayerDialogsHost(
     onUpdateSubtitleStyle: (fontSizeScale: Int?, textColor: String?, positionPercent: Int?) -> Unit = { _, _, _ -> },
     onStreamingQualitySelected: (String) -> Unit,
     onAudioTranscodingSelected: (AudioTranscodeMode) -> Unit,
+    onPlaybackSpeedSelected: (Float) -> Unit = {},
+    onSetCustomSkipIntroSeconds: (Int) -> Unit = {},
+    onSkipIntroNow: (Long) -> Unit = {},
     onDismissAudioTrackDialog: () -> Unit,
     onDismissSubtitleTrackDialog: () -> Unit,
     onDismissSubtitleSettingsDialog: () -> Unit = {},
     onOpenSubtitleSettings: () -> Unit = {},
     onDismissStreamingQualityDialog: () -> Unit,
     onDismissAudioTranscodingDialog: () -> Unit,
-    onDismissMediaInfo: () -> Unit
+    onDismissMediaInfo: () -> Unit,
+    onDismissSpeedDialog: () -> Unit = {},
+    onDismissSkipIntroDialog: () -> Unit = {}
 ) {
     AudioTrackSelectionDialog(
         isVisible = showAudioTrackDialog,
@@ -940,4 +971,21 @@ internal fun PlayerDialogsHost(
             )
         }
     }
+
+    PlaybackSpeedSelectionDialog(
+        isVisible = showSpeedDialog,
+        currentSpeed = playerState.playbackSpeed,
+        onSpeedSelected = onPlaybackSpeedSelected,
+        onDismiss = onDismissSpeedDialog
+    )
+
+    SkipIntroDialog(
+        isVisible = showSkipIntroDialog,
+        currentSkipSeconds = playerState.customSkipIntroSeconds,
+        currentPositionMs = currentPositionMs,
+        serverIntroEndMs = playerState.introEndMs,
+        onSetSkipIntroSeconds = onSetCustomSkipIntroSeconds,
+        onSkipIntroNow = onSkipIntroNow,
+        onDismiss = onDismissSkipIntroDialog
+    )
 }

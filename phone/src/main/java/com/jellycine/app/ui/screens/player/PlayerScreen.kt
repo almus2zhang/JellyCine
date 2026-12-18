@@ -59,6 +59,7 @@ import com.jellycine.shared.R
 import com.jellycine.app.ui.screens.player.PlayerViewModel
 import com.jellycine.data.model.AudioTranscodeMode
 import com.jellycine.data.model.BaseItemDto
+import com.jellycine.player.core.SkippableSegmentAction
 import com.jellycine.player.core.SkippableSegmentType
 import com.jellycine.player.core.findActiveSkippableSegment
 import com.jellycine.player.discord.NowPlayingInfo
@@ -104,6 +105,7 @@ fun PlayerScreen(
     remoteMediaTitle: String? = null,
     preferredAudioStreamIndex: Int? = null,
     preferredSubtitleStreamIndex: Int? = null,
+    preferredMediaSourceId: String? = null,
     modifier: Modifier = Modifier,
     viewModel: PlayerViewModel = hiltViewModel(),
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
@@ -195,6 +197,8 @@ fun PlayerScreen(
     var showAudioTranscodingDialog by remember { mutableStateOf(false) }
     var pendingStreamingQualitySelection by remember { mutableStateOf<String?>(null) }
     var showMediaInfo by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSkipIntroDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var isDeletingMedia by remember { mutableStateOf(false) }
     var mediaInfoSnapshot by remember { mutableStateOf<MediaMetadataInfo?>(null) }
@@ -430,6 +434,7 @@ fun PlayerScreen(
         remoteMediaTitle = remoteMediaTitle,
         preferredAudioStreamIndex = preferredAudioStreamIndex,
         preferredSubtitleStreamIndex = preferredSubtitleStreamIndex,
+        preferredMediaSourceId = preferredMediaSourceId,
         viewModel = viewModel,
         onPlaybackCompleted = effectiveOnPlaybackCompleted,
         preferredStreamIndexes = preferredStreamIndexes,
@@ -444,6 +449,8 @@ fun PlayerScreen(
         showStreamingQualityDialog = showStreamingQualityDialog,
         showAudioTranscodingDialog = showAudioTranscodingDialog,
         showMediaInfo = showMediaInfo,
+        showSpeedDialog = showSpeedDialog,
+        showSkipIntroDialog = showSkipIntroDialog,
         autoHideKey = autoHideKey,
         isScrubbing = isScrubbing,
         hideSystemBars = hideSystemBars,
@@ -473,9 +480,42 @@ fun PlayerScreen(
     val hasPlaybackSettings = playerState.isVideoTranscodingAllowed ||
         playerState.isAudioTranscodingAllowed
     val playbackDuration = viewModel.getDuration()
+    var autoSkippedIntroMediaId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(
+        currentPlayingMediaId,
+        playerState.hasStartedPlayback,
+        playerState.customSkipIntroSeconds,
+        playbackDuration
+    ) {
+        val skipSec = playerState.customSkipIntroSeconds
+        if (
+            !isLiveStream &&
+            skipSec > 0 &&
+            playerState.hasStartedPlayback &&
+            autoSkippedIntroMediaId != currentPlayingMediaId
+        ) {
+            val targetMs = skipSec * 1000L
+            val currentPos = viewModel.getCurrentPosition()
+            val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
+            if (canJump && currentPos in 0L until targetMs && currentPos < 15_000L) {
+                autoSkippedIntroMediaId = currentPlayingMediaId
+                viewModel.seekTo(targetMs)
+                Toast.makeText(
+                    context,
+                    "已自动跳过片头 ${PlayerPreferences.formatSkipIntroDuration(skipSec)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else if (currentPos >= targetMs) {
+                autoSkippedIntroMediaId = currentPlayingMediaId
+            }
+        }
+    }
+
     val activeSkippableSegment = remember(
         skipIntroEnabled,
         playerState.isLocked,
+        playerState.customSkipIntroSeconds,
         playerState.recapStartMs,
         playerState.recapEndMs,
         playerState.introStartMs,
@@ -487,13 +527,35 @@ fun PlayerScreen(
         playbackDuration,
         uiState.currentPosition
     ) {
-        if (!skipIntroEnabled || playerState.isLocked) {
+        if (playerState.isLocked) {
             null
         } else {
-            playerState.findActiveSkippableSegment(
-                positionMs = uiState.currentPosition,
-                durationMs = playbackDuration
-            )
+            val serverSegment = if (skipIntroEnabled) {
+                playerState.findActiveSkippableSegment(
+                    positionMs = uiState.currentPosition,
+                    durationMs = playbackDuration
+                )
+            } else {
+                null
+            }
+            if (serverSegment != null) {
+                serverSegment
+            } else if (!isLiveStream && playerState.customSkipIntroSeconds > 0) {
+                val targetMs = playerState.customSkipIntroSeconds * 1000L
+                val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
+                if (canJump && uiState.currentPosition in 0L until targetMs) {
+                    SkippableSegmentAction(
+                        type = SkippableSegmentType.INTRO,
+                        startMs = 0L,
+                        endMs = targetMs,
+                        seekToMs = targetMs
+                    )
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
         }
     }
     val activeCreditsSegment = activeSkippableSegment?.takeIf {
@@ -563,6 +625,7 @@ fun PlayerScreen(
             initialItemDetails = if (currentPlayingMediaId == mediaId) initialItemDetails else null,
             preferredAudioStreamIndex = preferredAudio,
             preferredSubtitleStreamIndex = preferredSubtitle,
+            preferredMediaSourceId = preferredMediaSourceId,
             initialSeekPositionMs = resumePositionMs,
             startPlayback = shouldResumePlaying
         )
@@ -781,7 +844,10 @@ fun PlayerScreen(
             onToggleOrientation = toggleOrientation,
             onToggleAutoRotation = toggleAutoRotation,
             onEnterPip = enterPip,
-            onDeleteMedia = { showDeleteConfirmation = true }
+            onDeleteMedia = { showDeleteConfirmation = true },
+            isLiveStream = isLiveStream,
+            onShowSpeedDialog = { showSpeedDialog = true },
+            onShowSkipIntroDialog = { showSkipIntroDialog = true }
         )
 
         PlayerDialogsHost(
@@ -792,6 +858,9 @@ fun PlayerScreen(
             showStreamingQualityDialog = showStreamingQualityDialog,
             showAudioTranscodingDialog = showAudioTranscodingDialog,
             showMediaInfo = showMediaInfo,
+            showSpeedDialog = showSpeedDialog,
+            showSkipIntroDialog = showSkipIntroDialog,
+            currentPositionMs = uiState.currentPosition,
             availableStreamingQualityOptions = availableStreamingQualityOptions,
             currentStreamingQuality = currentStreamingQuality,
             currentAudioTranscodeMode = currentAudioTranscodeMode,
@@ -820,6 +889,30 @@ fun PlayerScreen(
                 val targetQuality = pendingStreamingQualitySelection ?: currentStreamingQuality
                 applyPlaybackSettingsSelection(targetQuality, selectedMode)
             },
+            onPlaybackSpeedSelected = { speed ->
+                viewModel.setPlaybackSpeed(speed)
+                showSpeedDialog = false
+                resetAutoHideTimer()
+                Toast.makeText(
+                    context,
+                    "播放速度：${PlayerPreferences.formatPlaybackSpeed(speed)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onSetCustomSkipIntroSeconds = { seconds ->
+                viewModel.setCustomSkipIntroSeconds(context, seconds)
+                resetAutoHideTimer()
+                val msg = if (seconds > 0) {
+                    "已设置跳过片头：${PlayerPreferences.formatSkipIntroDuration(seconds)}"
+                } else {
+                    "已关闭跳过片头"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onSkipIntroNow = { targetMs ->
+                viewModel.seekTo(targetMs)
+                resetAutoHideTimer()
+            },
             onDismissAudioTrackDialog = { showAudioTrackDialog = false },
             onDismissSubtitleTrackDialog = { showSubtitleTrackDialog = false },
             onDismissSubtitleSettingsDialog = { showSubtitleSettingsDialog = false },
@@ -832,7 +925,9 @@ fun PlayerScreen(
                 pendingStreamingQualitySelection = null
                 showAudioTranscodingDialog = false
             },
-            onDismissMediaInfo = { showMediaInfo = false }
+            onDismissMediaInfo = { showMediaInfo = false },
+            onDismissSpeedDialog = { showSpeedDialog = false },
+            onDismissSkipIntroDialog = { showSkipIntroDialog = false }
         )
 
         if (showDeleteConfirmation) {

@@ -32,6 +32,8 @@ class Preferences(context: Context) {
         private const val KEY_IPTV_M3U_URL = "iptv_m3u_url"
         private const val KEY_IPTV_EPG_URL = "iptv_epg_url"
         private const val KEY_IPTV_FAVORITE_CHANNELS = "iptv_favorite_channels"
+        private const val KEY_IPTV_LAST_CHANNEL_ID = "iptv_last_channel_id"
+        private const val KEY_VIEW_ALL_DISPLAY_STYLE = "view_all_display_style"
 
         const val FOLDER_LAYOUT_MODE_GRID = "grid"
         const val FOLDER_LAYOUT_MODE_LIST = "list"
@@ -39,6 +41,11 @@ class Preferences(context: Context) {
         const val FEATURE_CAROUSEL_HEIGHT_LARGE = "large"
         const val FEATURE_CAROUSEL_HEIGHT_MEDIUM = "medium"
         const val FEATURE_CAROUSEL_HEIGHT_SMALL = "small"
+
+        const val VIEW_ALL_STYLE_LARGE = "large"
+        const val VIEW_ALL_STYLE_MEDIUM = "medium"
+        const val VIEW_ALL_STYLE_SMALL = "small"
+        const val VIEW_ALL_STYLE_BANNER = "banner"
     }
 
     fun isWifiOnlyDownloadsEnabled(): Boolean {
@@ -366,6 +373,47 @@ class Preferences(context: Context) {
 
     fun setIptvFavoriteChannels(channels: Set<String>) {
         prefs.edit().putStringSet(KEY_IPTV_FAVORITE_CHANNELS, channels).apply()
+    }
+
+    fun getIptvLastChannelId(): String {
+        return prefs.getString(KEY_IPTV_LAST_CHANNEL_ID, "") ?: ""
+    }
+
+    fun setIptvLastChannelId(channelId: String) {
+        prefs.edit().putString(KEY_IPTV_LAST_CHANNEL_ID, channelId).apply()
+    }
+
+    fun getViewAllDisplayStyle(): String {
+        return normalizeViewAllDisplayStyle(
+            prefs.getString(KEY_VIEW_ALL_DISPLAY_STYLE, VIEW_ALL_STYLE_LARGE)
+        )
+    }
+
+    fun setViewAllDisplayStyle(style: String) {
+        prefs.edit()
+            .putString(KEY_VIEW_ALL_DISPLAY_STYLE, normalizeViewAllDisplayStyle(style))
+            .apply()
+    }
+
+    fun ViewAllDisplayStyle(): Flow<String> = callbackFlow {
+        trySend(getViewAllDisplayStyle())
+
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_VIEW_ALL_DISPLAY_STYLE) {
+                trySend(getViewAllDisplayStyle())
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    private fun normalizeViewAllDisplayStyle(style: String?): String {
+        return when (style) {
+            VIEW_ALL_STYLE_MEDIUM -> VIEW_ALL_STYLE_MEDIUM
+            VIEW_ALL_STYLE_SMALL -> VIEW_ALL_STYLE_SMALL
+            VIEW_ALL_STYLE_BANNER -> VIEW_ALL_STYLE_BANNER
+            else -> VIEW_ALL_STYLE_LARGE
+        }
     }
 
     private fun normalizeFeatureCarouselHeight(height: String?): String {

@@ -5,6 +5,9 @@
     <string name="loading">Loading…</string>
     <string name="error">Error</string>
     <string name="cancel">Cancel</string>
+    <string name="menu">Menu</string>
+    <string name="player_exit_title">Exit player?</string>
+    <string name="player_exit_message">Return to the previous screen?</string>
     <string name="ok">OK</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>
@@ -590,6 +593,11 @@
     <string name="interface_feature_carousel_height_large">Large</string>
     <string name="interface_feature_carousel_height_medium">Medium</string>
     <string name="interface_feature_carousel_height_small">Small</string>
+    <string name="view_all_display_style">Display Style</string>
+    <string name="view_all_display_style_large">Large</string>
+    <string name="view_all_display_style_medium">Medium</string>
+    <string name="view_all_display_style_small">Small</string>
+    <string name="view_all_display_style_banner">Banner</string>
     <string name="interface_feature_carousel_autoplay_trailers">Play Trailers</string>
     <string name="interface_feature_carousel_autoplay_trailers_subtitle">Play trailers as you browse the feature carousel.</string>
     <string name="interface_continue_watching">Continue Watching</string>
@@ -711,6 +719,8 @@
     <string name="no_image_mode_desc">Hide all images and display minimalist text layout</string>
     <string name="no_image_mode_on">No-Image Mode enabled</string>
     <string name="no_image_mode_off">No-Image Mode disabled</string>
+    <string name="detail_image_preview_show">Temporarily show images for this item</string>
+    <string name="detail_image_preview_hide">Hide images again</string>
 
     <!-- OTA Update -->
     <string name="ota_section_update">App Update</string>

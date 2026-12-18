@@ -27,8 +27,13 @@ import com.jellycine.app.ui.screens.dashboard.settings.PlayerSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.SubtitleSettingsScreen
 import com.jellycine.app.ui.screens.dashboard.settings.InterfaceSettingsScreen
 import com.jellycine.app.ui.screens.player.PlayerScreen
+import com.jellycine.app.ui.remote.TvEmbyRemoteControlClient
+import com.jellycine.app.ui.remote.TvRemotePlaybackBus
+import com.jellycine.app.ui.remote.TvRemoteShell
 import com.jellycine.auth.AuthStateManager
+import com.jellycine.shared.preferences.Preferences
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.launch
 
 // Pure Animation helpers - no sliding, only fade with content transforms
 private fun textTransition(duration: Int = 400): EnterTransition {
@@ -55,11 +60,62 @@ fun AppNavigation() {
 
     if (startDestination == null) return
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination!!,
-        modifier = Modifier.fillMaxSize()
+    val preferences = remember { Preferences(context) }
+    val scope = rememberCoroutineScope()
+
+    DisposableEffect(context.applicationContext) {
+        val client = TvEmbyRemoteControlClient(
+            context = context.applicationContext,
+            onPlayRequest = { request ->
+                TvRemotePlaybackBus.requestPlay(request.itemId, request.startPositionMs)
+            },
+            onPlaybackCommand = { command ->
+                TvRemotePlaybackBus.emit(command)
+            }
+        )
+        client.start()
+        onDispose { client.stop() }
+    }
+
+    LaunchedEffect(Unit) {
+        TvRemotePlaybackBus.playRequests.collect { request ->
+            navController.navigate("player/${request.itemId}") {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    TvRemoteShell(
+        onNavigateHome = {
+            navController.navigate("dashboard") {
+                popUpTo(navController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        },
+        onNavigateLibrary = {
+            navController.navigate("dashboard") {
+                popUpTo(navController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        },
+        onNavigateLiveTv = { navController.navigate("iptv") },
+        onNavigateSettings = {
+            navController.navigate("dashboard") {
+                popUpTo(navController.graph.startDestinationId)
+                launchSingleTop = true
+            }
+        },
+        onToggleNoImageMode = {
+            scope.launch {
+                preferences.setNoImageModeEnabled(!preferences.isNoImageModeEnabled())
+            }
+        }
     ) {
+        NavHost(
+            navController = navController,
+            startDestination = startDestination!!,
+            modifier = Modifier.fillMaxSize()
+        ) {
             composable(
                 "splash",
                 enterTransition = { textTransition(500) },
@@ -269,10 +325,12 @@ fun AppNavigation() {
                 exitTransition = { textExitTransition(400) }
             ) { backStackEntry ->
                 val itemId = backStackEntry.arguments?.getString("itemId")
+                val remoteStartPositionMs = remember(itemId) { TvRemotePlaybackBus.consumeStartPositionMs() }
 
                 if (!itemId.isNullOrBlank()) {
                     PlayerScreen(
                         mediaId = itemId,
+                        initialPositionMs = remoteStartPositionMs,
                         onBackPressed = { navController.popBackStack() }
                     )
                 } else {
@@ -506,4 +564,5 @@ fun AppNavigation() {
                 )
             }
         }
+    }
 }

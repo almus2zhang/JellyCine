@@ -194,6 +194,7 @@ class PlayerViewModel @Inject constructor(
         initialItemDetails: BaseItemDto? = null,
         preferredAudioStreamIndex: Int? = null,
         preferredSubtitleStreamIndex: Int? = null,
+        preferredMediaSourceId: String? = null,
         initialSeekPositionMs: Long? = null,
         startPlayback: Boolean = true,
         forcedPlayerEngine: String? = null
@@ -428,7 +429,8 @@ class PlayerViewModel @Inject constructor(
                         maxStreamingBitrate = maxStreamingBitrate,
                         audioStreamIndex = resolvedPreferredAudioStreamIndex,
                         subtitleStreamIndex = activePreferredSubtitleStreamIndex,
-                        audioTranscodeMode = audioTranscodeMode
+                        audioTranscodeMode = audioTranscodeMode,
+                        mediaSourceId = preferredMediaSourceId
                     )
                     if (playbackInfoResult.isFailure) {
                         val error = playbackInfoResult.exceptionOrNull()?.message ?: "Failed to get playback info"
@@ -652,6 +654,15 @@ class PlayerViewModel @Inject constructor(
                 // Apply start maximized setting if enabled
                 applyStartMaximizedSetting(context)
 
+                val playerPrefs = PlayerPreferences(context)
+                val skipIntroScopeKey = itemDetails?.seriesId?.takeIf { it.isNotBlank() } ?: mediaId
+                val customSkipIntroSeconds = playerPrefs.getCustomSkipIntroSeconds(skipIntroScopeKey)
+                val currentSpeed = _playerState.value.playbackSpeed
+                if (kotlin.math.abs(currentSpeed - 1.0f) > 0.001f) {
+                    exoPlayer?.setPlaybackSpeed(currentSpeed)
+                    mpvPlayer?.setPlaybackSpeed(currentSpeed)
+                }
+
                 _playerState.value = _playerState.value.copy(
                     isLoading = true,
                     isPlaying = false,
@@ -663,6 +674,8 @@ class PlayerViewModel @Inject constructor(
                     chapterMarkers = chapterMarkers,
                     introStartMs = introSegment?.startMs,
                     introEndMs = introSegment?.endMs,
+                    skipIntroScopeKey = skipIntroScopeKey,
+                    customSkipIntroSeconds = customSkipIntroSeconds,
                     isVideoTranscodingAllowed = isVideoTranscodingAllowed,
                     isAudioTranscodingAllowed = isAudioTranscodingAllowed,
                     currentAudioTranscodeMode = audioTranscodeMode,
@@ -672,9 +685,9 @@ class PlayerViewModel @Inject constructor(
                     isHdrEnabled = isHdrPlayback,
                     hdrFormat = hdrFormat,
                     canDelete = itemDetails?.canDelete == true,
-                    subtitleFontSizeScale = PlayerPreferences(context).getSubtitleFontSizeScale(),
-                    subtitleTextColor = PlayerPreferences(context).getSubtitleTextColor(),
-                    subtitleBottomPositionPercent = PlayerPreferences(context).getSubtitleBottomEdgePositionPercent()
+                    subtitleFontSizeScale = playerPrefs.getSubtitleFontSizeScale(),
+                    subtitleTextColor = playerPrefs.getSubtitleTextColor(),
+                    subtitleBottomPositionPercent = playerPrefs.getSubtitleBottomEdgePositionPercent()
                 )
                 if (usesMpv) {
                     updateApiTrackInformation()
@@ -987,30 +1000,42 @@ class PlayerViewModel @Inject constructor(
     private var wasPlayingBeforeLongPress: Boolean = true
 
     fun setPlaybackSpeed(speed: Float) {
-        exoPlayer?.setPlaybackSpeed(speed)
-        mpvPlayer?.setPlaybackSpeed(speed)
+        val clamped = speed.coerceIn(0.25f, 4.0f)
+        exoPlayer?.setPlaybackSpeed(clamped)
+        mpvPlayer?.setPlaybackSpeed(clamped)
+        _playerState.value = _playerState.value.copy(playbackSpeed = clamped)
     }
 
     fun getPlaybackSpeed(): Float {
         return exoPlayer?.playbackParameters?.speed
             ?: mpvPlayer?.getPlaybackSpeed()
-            ?: 1.0f
+            ?: _playerState.value.playbackSpeed
     }
 
     fun startLongPressSpeed(speed: Float) {
-        speedBeforeLongPress = getPlaybackSpeed()
+        speedBeforeLongPress = _playerState.value.playbackSpeed
         wasPlayingBeforeLongPress = isPlayingNow()
-        setPlaybackSpeed(speed)
+        val clamped = speed.coerceIn(0.25f, 4.0f)
+        exoPlayer?.setPlaybackSpeed(clamped)
+        mpvPlayer?.setPlaybackSpeed(clamped)
         if (!wasPlayingBeforeLongPress) {
             play()
         }
     }
 
     fun endLongPressSpeed() {
-        setPlaybackSpeed(speedBeforeLongPress)
+        exoPlayer?.setPlaybackSpeed(speedBeforeLongPress)
+        mpvPlayer?.setPlaybackSpeed(speedBeforeLongPress)
         if (!wasPlayingBeforeLongPress) {
             pause()
         }
+    }
+
+    fun setCustomSkipIntroSeconds(context: Context, seconds: Int) {
+        val clamped = seconds.coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+        val scopeKey = _playerState.value.skipIntroScopeKey ?: playbackSession.mediaId
+        PlayerPreferences(context).setCustomSkipIntroSeconds(scopeKey, clamped)
+        _playerState.value = _playerState.value.copy(customSkipIntroSeconds = clamped)
     }
 
     fun seekToProgress(progress: Float) {

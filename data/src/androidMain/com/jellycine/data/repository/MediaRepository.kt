@@ -1673,7 +1673,8 @@ class MediaRepository(private val context: Context) {
         maxStreamingBitrate: Int? = null,
         audioStreamIndex: Int? = null,
         subtitleStreamIndex: Int? = null,
-        audioTranscodeMode: AudioTranscodeMode = AudioTranscodeMode.AUTO
+        audioTranscodeMode: AudioTranscodeMode = AudioTranscodeMode.AUTO,
+        mediaSourceId: String? = null
     ): Result<com.jellycine.data.model.PlaybackInfoResponse> {
         return try {
             val session = getApiSession() ?: return Result.failure(Exception(string(R.string.data_error_session_not_available)))
@@ -1703,11 +1704,12 @@ class MediaRepository(private val context: Context) {
                     subtitleStreamIndex = null,
                     enableDirectPlay = enableDirectPlay,
                     enableDirectStream = enableDirectStream,
-                    enableTranscoding = enableTranscoding
+                    enableTranscoding = enableTranscoding,
+                    mediaSourceId = mediaSourceId
                 )
 
                 if (getResponse.isSuccessful && getResponse.body() != null) {
-                    val body = getResponse.body()!!
+                    val body = getResponse.body()!!.preferMediaSource(mediaSourceId)
                     val canDirectPlay = body.mediaSources?.any {
                         it.supportsDirectPlay == true || it.supportsDirectStream == true
                     } ?: true
@@ -1723,7 +1725,7 @@ class MediaRepository(private val context: Context) {
 
             val playbackInfoRequest = PlaybackInfoRequest(
                 userId = userId,
-                mediaSourceId = null,
+                mediaSourceId = mediaSourceId,
                 maxStreamingBitrate = maxStreamingBitrate?.toLong(),
                 audioStreamIndex = audioStreamIndex,
                 subtitleStreamIndex = normalizedSubtitleStreamIndex,
@@ -1741,7 +1743,7 @@ class MediaRepository(private val context: Context) {
             if (postResponse.isSuccessful && postResponse.body() != null) {
                 val responseBody = PlaybackUrlBuilder.playbackInfoUrls(
                     serverUrl = serverUrl,
-                    playbackInfo = postResponse.body()!!
+                    playbackInfo = postResponse.body()!!.preferMediaSource(mediaSourceId)
                 )
                 return Result.success(responseBody)
             }
@@ -1754,13 +1756,14 @@ class MediaRepository(private val context: Context) {
                 subtitleStreamIndex = normalizedSubtitleStreamIndex,
                 enableDirectPlay = enableDirectPlay,
                 enableDirectStream = enableDirectStream,
-                enableTranscoding = enableTranscoding
+                enableTranscoding = enableTranscoding,
+                mediaSourceId = mediaSourceId
             )
 
             if (getResponse.isSuccessful && getResponse.body() != null) {
                 val responseBody = PlaybackUrlBuilder.playbackInfoUrls(
                     serverUrl = serverUrl,
-                    playbackInfo = getResponse.body()!!
+                    playbackInfo = getResponse.body()!!.preferMediaSource(mediaSourceId)
                 )
                 Result.success(responseBody)
             } else {
@@ -1778,7 +1781,10 @@ class MediaRepository(private val context: Context) {
     /**
      * Build authenticated direct-download request data for DownloadManager.
      */
-    suspend fun getItemDownloadRequest(itemId: String): Result<ItemDownloadRequest> {
+    suspend fun getItemDownloadRequest(
+        itemId: String,
+        mediaSourceId: String? = null
+    ): Result<ItemDownloadRequest> {
         return try {
             val config = getSessionConfig() ?: return Result.failure(Exception(string(R.string.data_error_session_not_available)))
             val serverUrl = config.serverUrl
@@ -1798,26 +1804,45 @@ class MediaRepository(private val context: Context) {
                 ?.lowercase()
 
             val needsPlaybackInfo = itemDisplayName.isNullOrBlank() || itemExtension.isNullOrBlank()
-            val mediaSource = if (needsPlaybackInfo) {
-                getPlaybackInfo(itemId).getOrNull()?.mediaSources?.firstOrNull()
+            var mediaSourceName: String? = null
+            var mediaSourceContainer: String? = null
+            if (needsPlaybackInfo) {
+                val sources = getPlaybackInfo(itemId).getOrNull()?.mediaSources.orEmpty()
+                val source = sources.firstOrNull { it.id == mediaSourceId } ?: sources.firstOrNull()
+                mediaSourceName = source?.name
+                mediaSourceContainer = source?.container
             } else {
-                null
+                val sources = item?.mediaSources.orEmpty()
+                val source = sources.firstOrNull { it.id == mediaSourceId } ?: sources.firstOrNull()
+                mediaSourceName = source?.name
+                mediaSourceContainer = source?.container
             }
 
             val displayName = itemDisplayName
-                ?: mediaSource?.name?.takeIf { it.isNotBlank() }
+                ?: mediaSourceName?.takeIf { it.isNotBlank() }
                 ?: "jellycine_$itemId"
 
             val extension = itemExtension
-                ?: mediaSource?.container
+                ?: mediaSourceContainer
                     ?.trimStart('.')
                     ?.lowercase()
 
-            val downloadUrl = buildServerUrl(
-                baseUrl = serverUrl,
-                encodedPath = "Items/$itemId/Download",
-                queryParams = listOf("name" to displayName)
-            )
+            val downloadUrl = if (!mediaSourceId.isNullOrBlank()) {
+                buildServerUrl(
+                    baseUrl = serverUrl,
+                    encodedPath = "Videos/$itemId/stream",
+                    queryParams = listOf(
+                        "static" to "true",
+                        "mediaSourceId" to mediaSourceId
+                    )
+                )
+            } else {
+                buildServerUrl(
+                    baseUrl = serverUrl,
+                    encodedPath = "Items/$itemId/Download",
+                    queryParams = listOf("name" to displayName)
+                )
+            }
 
             Result.success(
                 ItemDownloadRequest(
@@ -1838,7 +1863,8 @@ class MediaRepository(private val context: Context) {
         maxBitrate: Int,
         maxHeight: Int,
         audioStreamIndex: Int? = null,
-        startTimeTicks: Long? = null
+        startTimeTicks: Long? = null,
+        mediaSourceId: String? = null
     ): Result<ItemDownloadRequest> {
         return try {
             val config = getSessionConfig()
@@ -1859,15 +1885,17 @@ class MediaRepository(private val context: Context) {
                 return Result.failure(it)
             }
 
-            val mediaSource = playbackInfo.mediaSources?.firstOrNull()
+            val mediaSource = playbackInfo.mediaSources
+                ?.firstOrNull { it.id == mediaSourceId }
+                ?: playbackInfo.mediaSources?.firstOrNull()
                 ?: return Result.failure(Exception("No media source available"))
 
-            val mediaSourceId = mediaSource.id ?: itemId
+            val resolvedMediaSourceId = mediaSourceId ?: mediaSource.id ?: itemId
             val container = "mp4"
             val audioBitrate = 192_000
 
             val queryParams = mutableListOf<Pair<String, String?>>(
-                "mediaSourceId" to mediaSourceId,
+                "mediaSourceId" to resolvedMediaSourceId,
                 "VideoCodec" to "h264",
                 "AudioCodec" to "aac",
                 "VideoBitRate" to maxBitrate.toString(),
@@ -2713,6 +2741,24 @@ private fun BaseItemDto.localMediaVersions(): List<BaseItemDto> =
             )
         }
         .sortedByDescending { it.id == id }
+
+/**
+ * Keeps the requested media source (alternate version) in front so every consumer that
+ * relies on `mediaSources.first()` plays the version the user picked instead of the
+ * default/highest quality one.
+ */
+private fun com.jellycine.data.model.PlaybackInfoResponse.preferMediaSource(
+    mediaSourceId: String?
+): com.jellycine.data.model.PlaybackInfoResponse {
+    if (mediaSourceId.isNullOrBlank()) return this
+    val sources = mediaSources?.takeIf { it.isNotEmpty() } ?: return this
+    val preferred = sources.firstOrNull { source ->
+        source.id?.equals(mediaSourceId, ignoreCase = true) == true ||
+            source.id?.removePrefix("mediasource_")?.equals(mediaSourceId, ignoreCase = true) == true
+    } ?: return this
+
+    return copy(mediaSources = listOf(preferred) + sources.filterNot { it === preferred })
+}
 
 // Extension functions for BaseItemDto
 /**

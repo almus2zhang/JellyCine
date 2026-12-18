@@ -228,6 +228,18 @@ fun FeatureTab(
     val heroHeight = (configuration.screenHeightDp.dp * 0.62f).coerceIn(380.dp, 620.dp)
 
     var currentHeroIndex by rememberSaveable(selectedCategory) { mutableStateOf(0) }
+    var heroBrowseMode by remember(selectedCategory) { mutableStateOf(true) }
+
+    fun switchHero(delta: Int) {
+        val size = resolvedFeaturedItems.value.size
+        if (size <= 1) return
+        currentHeroIndex = (currentHeroIndex + delta + size) % size
+        runCatching { resolvedHeroActionFocusRequester.requestFocus() }
+    }
+
+    LaunchedEffect(selectedCategory) {
+        heroBrowseMode = true
+    }
 
     LaunchedEffect(currentServerUrl, currentUsername) {
         persistedHomeSnapshot = mediaRepository.loadPersistedHomeSnapshot()
@@ -402,6 +414,7 @@ fun FeatureTab(
         if (autoScroll || isLoading) return@LaunchedEffect
         if (resolvedFeaturedItems.value.isNotEmpty()) {
             autoScroll = true
+            heroBrowseMode = true
             try {
                 resolvedHeroActionFocusRequester.requestFocus()
             } catch (_: Exception) {}
@@ -429,25 +442,65 @@ fun FeatureTab(
                 resolvedFeaturedItems.value.isNotEmpty() -> {
                     val activeItem = resolvedFeaturedItems.value.getOrNull(currentHeroIndex)
                     if (activeItem != null) {
-                        FeatureHeroCard(
-                            item = activeItem,
-                            verticalParallaxOffsetPx = verticalParallaxOffsetPx,
-                            images = activeItem.id?.let { imageCacheByItemId[it] },
-                            headerFocusRequester = initialChipFocusRequester,
-                            entryActionFocusRequester = resolvedHeroActionFocusRequester,
-                            belowContentFocusRequester = contentFocusRequester,
-                            onHeroZoneFocused = onHeroZoneFocused,
-                            onAdvanceToNextFeature = {
-                                if (resolvedFeaturedItems.value.size > 1) {
-                                    currentHeroIndex =
-                                        (currentHeroIndex + 1) % resolvedFeaturedItems.value.size
-                                    resolvedHeroActionFocusRequester.requestFocus()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown || !heroBrowseMode) {
+                                        false
+                                    } else {
+                                        when (event.key) {
+                                            Key.DirectionLeft -> {
+                                                switchHero(-1)
+                                                true
+                                            }
+
+                                            Key.DirectionRight -> {
+                                                switchHero(1)
+                                                true
+                                            }
+
+                                            Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                                                heroBrowseMode = false
+                                                runCatching { resolvedHeroActionFocusRequester.requestFocus() }
+                                                true
+                                            }
+
+                                            Key.DirectionUp -> {
+                                                runCatching { initialChipFocusRequester?.requestFocus() }
+                                                true
+                                            }
+
+                                            Key.DirectionDown -> {
+                                                runCatching { contentFocusRequester?.requestFocus() }
+                                                true
+                                            }
+
+                                            else -> false
+                                        }
+                                    }
                                 }
-                            },
-                            onClick = { onItemClick(activeItem) },
-                            heroHeight = heroHeight,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        ) {
+                            FeatureHeroCard(
+                                item = activeItem,
+                                verticalParallaxOffsetPx = verticalParallaxOffsetPx,
+                                images = activeItem.id?.let { imageCacheByItemId[it] },
+                                headerFocusRequester = initialChipFocusRequester,
+                                entryActionFocusRequester = resolvedHeroActionFocusRequester,
+                                belowContentFocusRequester = contentFocusRequester,
+                                onHeroZoneFocused = onHeroZoneFocused,
+                                onAdvanceToNextFeature = {
+                                    if (resolvedFeaturedItems.value.size > 1) {
+                                        currentHeroIndex =
+                                            (currentHeroIndex + 1) % resolvedFeaturedItems.value.size
+                                        runCatching { resolvedHeroActionFocusRequester.requestFocus() }
+                                    }
+                                },
+                                onClick = { onItemClick(activeItem) },
+                                heroHeight = heroHeight,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
 
@@ -537,6 +590,13 @@ private fun CategoryBubbleTabs(
     modifier: Modifier = Modifier
 ) {
     val lastIndex = HomeCategory.all.lastIndex
+    val chipFocusRequesters = remember { List(HomeCategory.all.size) { FocusRequester() } }
+
+    fun requesterFor(index: Int): FocusRequester = when {
+        index == 0 && initialChipFocusRequester != null -> initialChipFocusRequester
+        index == lastIndex && lastChipFocusRequester != null -> lastChipFocusRequester
+        else -> chipFocusRequesters[index]
+    }
 
     Row(
         modifier = modifier,
@@ -556,13 +616,7 @@ private fun CategoryBubbleTabs(
             )
             Column(
                 modifier = Modifier
-                    .then(
-                        if (index == 0 && initialChipFocusRequester != null) {
-                            Modifier.focusRequester(initialChipFocusRequester)
-                        } else {
-                            Modifier
-                        }
-                    )
+                    .focusRequester(requesterFor(index))
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         if (isFocused) Color.White.copy(alpha = 0.15f) else Color.Transparent
@@ -579,14 +633,43 @@ private fun CategoryBubbleTabs(
                         }
                     }
                     .onPreviewKeyEvent { keyEvent ->
-                        if (keyEvent.type == KeyEventType.KeyDown &&
-                            keyEvent.key == Key.DirectionDown &&
-                            contentFocusRequester != null
-                        ) {
-                            contentFocusRequester.requestFocus()
-                            true
-                        } else {
+                        if (keyEvent.type != KeyEventType.KeyDown) {
                             false
+                        } else {
+                            when (keyEvent.key) {
+                                Key.DirectionLeft -> {
+                                    if (index > 0) {
+                                        val previousIndex = index - 1
+                                        onCategorySelected(HomeCategory.all[previousIndex])
+                                        runCatching { requesterFor(previousIndex).requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+
+                                Key.DirectionRight -> {
+                                    if (index < lastIndex) {
+                                        val nextIndex = index + 1
+                                        onCategorySelected(HomeCategory.all[nextIndex])
+                                        runCatching { requesterFor(nextIndex).requestFocus() }
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+
+                                Key.DirectionDown -> {
+                                    if (contentFocusRequester != null) {
+                                        contentFocusRequester.requestFocus()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+
+                                else -> false
+                            }
                         }
                     }
                     .onFocusChanged { state ->
@@ -595,13 +678,6 @@ private fun CategoryBubbleTabs(
                             onHeroZoneFocused?.invoke()
                         }
                     }
-                    .then(
-                        if (index == lastIndex && lastChipFocusRequester != null) {
-                            Modifier.focusRequester(lastChipFocusRequester)
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clickable { onCategorySelected(category) }
                     .focusable()
                     .padding(horizontal = 12.dp, vertical = 6.dp),

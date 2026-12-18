@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +91,7 @@ import com.jellycine.data.iptv.IptvPlaylistData
 import com.jellycine.data.iptv.IptvProgram
 import com.jellycine.data.iptv.IptvRepository
 import com.jellycine.shared.preferences.Preferences
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -121,6 +128,7 @@ fun IptvScreen(
     var showConfigDialog by remember { mutableStateOf(false) }
 
     var activePlayingChannel by remember { mutableStateOf<IptvChannel?>(null) }
+    var previewChannelId by remember { mutableStateOf<String?>(null) }
 
     fun loadData(forceRefresh: Boolean) {
         val targetUrl = m3uUrl.trim()
@@ -163,6 +171,21 @@ fun IptvScreen(
     }
 
     val allChannels = playlistData?.channels.orEmpty()
+
+    LaunchedEffect(allChannels) {
+        if (activePlayingChannel == null && allChannels.isNotEmpty()) {
+            val lastChannelId = preferences.getIptvLastChannelId()
+            allChannels.firstOrNull { it.id == lastChannelId }?.let { activePlayingChannel = it }
+        }
+    }
+
+    LaunchedEffect(activePlayingChannel?.id) {
+        previewChannelId = null
+        activePlayingChannel?.id?.takeIf { it.isNotBlank() }?.let { channelId ->
+            preferences.setIptvLastChannelId(channelId)
+        }
+    }
+
     val groupTabs = remember(playlistData, favoriteUrls) {
         buildList {
             add("全部")
@@ -205,21 +228,30 @@ fun IptvScreen(
             onBackPressed = { activePlayingChannel = null },
             previousEpisodeId = prevChannel?.id,
             onWatchPreviousEpisode = prevChannel?.let { prev -> { _ -> activePlayingChannel = prev } },
+            onPreviewPreviousEpisode = prevChannel?.let { prev -> { _ -> previewChannelId = prev.id } },
             nextEpisodeId = nextChannel?.id,
             onWatchNextEpisode = nextChannel?.let { next -> { _ -> activePlayingChannel = next } },
+            onPreviewNextEpisode = nextChannel?.let { next -> { _ -> previewChannelId = next.id } },
             liveChannelDrawerContent = { onDismiss ->
                 TvIptvLiveChannelDrawer(
                     channels = allChannels,
                     groups = groupTabs,
                     initialGroup = selectedGroup,
                     activeChannel = currentChannel,
+                    previewChannel = previewChannelId
+                        ?.let { id -> allChannels.firstOrNull { it.id == id } }
+                        ?: currentChannel,
                     favoriteUrls = favoriteUrls,
                     epgMap = epgMap,
                     onSelectChannel = { selected ->
+                        previewChannelId = null
                         activePlayingChannel = selected
                         onDismiss()
                     },
-                    onDismiss = onDismiss
+                    onDismiss = {
+                        previewChannelId = null
+                        onDismiss()
+                    }
                 )
             }
         )
@@ -504,6 +536,16 @@ private fun TvIptvChannelCard(
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
             .focusable()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
@@ -635,6 +677,7 @@ private fun TvIptvLiveChannelDrawer(
     groups: List<String>,
     initialGroup: String,
     activeChannel: IptvChannel,
+    previewChannel: IptvChannel,
     favoriteUrls: Set<String>,
     epgMap: Map<String, List<IptvProgram>>,
     onSelectChannel: (IptvChannel) -> Unit,
@@ -649,8 +692,16 @@ private fun TvIptvLiveChannelDrawer(
         }
     }
     val initialFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    val activeIndex = drawerChannels.indexOfFirst { it.id == previewChannel.id }
+        .takeIf { it >= 0 }
+        ?: drawerChannels.indexOfFirst { it.id == activeChannel.id }.takeIf { it >= 0 }
+        ?: 0
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(drawerGroup, activeIndex) {
+        if (drawerChannels.isEmpty()) return@LaunchedEffect
+        runCatching { listState.scrollToItem(activeIndex) }
+        delay(80L)
         runCatching { initialFocusRequester.requestFocus() }
     }
 
@@ -658,7 +709,7 @@ private fun TvIptvLiveChannelDrawer(
         modifier = Modifier
             .width(340.dp)
             .fillMaxHeight(),
-        color = Color(0xEE0B0F15),
+        color = Color(0xB30B0F15),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
     ) {
         Column(
@@ -722,6 +773,7 @@ private fun TvIptvLiveChannelDrawer(
             }
 
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -731,7 +783,11 @@ private fun TvIptvLiveChannelDrawer(
                     val epg = remember(channel, epgMap) {
                         IptvRepository.resolveChannelEpg(channel, epgMap)
                     }
-                    val itemModifier = if (isPlaying || (index == 0 && drawerChannels.none { it.id == activeChannel.id })) {
+                    val isPreview = channel.id == previewChannel.id && !isPlaying
+                    val itemModifier = if (isPreview ||
+                        (!isPreview && (isPlaying ||
+                            (index == 0 && drawerChannels.none { it.id == activeChannel.id })))
+                    ) {
                         Modifier.focusRequester(initialFocusRequester)
                     } else {
                         Modifier
@@ -741,6 +797,16 @@ private fun TvIptvLiveChannelDrawer(
                         modifier = itemModifier
                             .fillMaxWidth()
                             .onFocusChanged { isFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter)
+                                ) {
+                                    onSelectChannel(channel)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             .focusable()
                             .clickable { onSelectChannel(channel) },
                         shape = RoundedCornerShape(10.dp),
@@ -782,6 +848,13 @@ private fun TvIptvLiveChannelDrawer(
                                     Text(
                                         text = "播放中",
                                         color = TvIptvAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                } else if (isPreview) {
+                                    Text(
+                                        text = "待切换",
+                                        color = Color(0xFFFFB020),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )

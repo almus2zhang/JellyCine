@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
@@ -54,6 +56,122 @@ import com.jellycine.data.model.AudioTranscodeMode
 import com.jellycine.player.core.AudioTrackInfo
 import com.jellycine.player.core.SubtitleTrackInfo
 import com.jellycine.player.preferences.PlayerPreferences
+
+@Composable
+fun PlaybackSpeedSelectionDialog(
+    isVisible: Boolean,
+    currentSpeed: Float,
+    onSpeedSelected: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!isVisible) return
+
+    val speedOptions = PlayerPreferences.PLAYBACK_SPEED_OPTIONS
+    TvSidePanel(
+        title = "倍速播放",
+        icon = Icons.Outlined.Speed,
+        accentColor = Color(0xFF00A9D6),
+        trackCount = speedOptions.size,
+        onDismiss = onDismiss
+    ) {
+        itemsIndexed(speedOptions) { index, speed ->
+            val isSelected = kotlin.math.abs(speed - currentSpeed) < 0.001f
+            TvTrackItem(
+                title = PlayerPreferences.formatPlaybackSpeed(speed),
+                subtitle = when {
+                    kotlin.math.abs(speed - 1.0f) < 0.001f -> "正常速度"
+                    speed < 1.0f -> "慢速播放"
+                    else -> "加速播放"
+                },
+                description = "",
+                isSelected = isSelected,
+                accentColor = Color(0xFF00A9D6),
+                requestFocus = isSelected || index == 0,
+                onSelect = { onSpeedSelected(speed) }
+            )
+        }
+    }
+}
+
+@Composable
+fun SkipIntroSelectionDialog(
+    isVisible: Boolean,
+    currentSkipSeconds: Int,
+    currentPositionMs: Long,
+    serverIntroEndMs: Long?,
+    onSetSkipIntroSeconds: (Int) -> Unit,
+    onSkipIntroNow: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!isVisible) return
+
+    val accentColor = Color(0xFF10B981)
+    val effectiveSkipTargetMs = when {
+        currentSkipSeconds > 0 -> currentSkipSeconds * 1000L
+        serverIntroEndMs != null && serverIntroEndMs > 0L -> serverIntroEndMs
+        else -> 0L
+    }
+    val canSkipNow = effectiveSkipTargetMs > currentPositionMs + 1000L
+    val currentPosSec = (currentPositionMs / 1000L).toInt()
+        .coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+    val presets = PlayerPreferences.SKIP_INTRO_PRESET_SECONDS
+
+    TvSidePanel(
+        title = "跳过片头",
+        icon = Icons.Filled.FastForward,
+        accentColor = accentColor,
+        trackCount = presets.size,
+        onDismiss = onDismiss
+    ) {
+        if (canSkipNow) {
+            item(key = "skip_now") {
+                TvTrackItem(
+                    title = "立即跳过片头",
+                    subtitle = "跳至 ${PlayerPreferences.formatSkipIntroDuration((effectiveSkipTargetMs / 1000L).toInt())}",
+                    description = "",
+                    isSelected = false,
+                    accentColor = accentColor,
+                    requestFocus = true,
+                    onSelect = {
+                        onSkipIntroNow(effectiveSkipTargetMs)
+                        onDismiss()
+                    }
+                )
+            }
+        }
+        if (currentPosSec in 5..PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS) {
+            item(key = "set_current_pos") {
+                TvTrackItem(
+                    title = "以当前时间设为片头",
+                    subtitle = "设为 ${PlayerPreferences.formatSkipIntroDuration(currentPosSec)}，本剧后续剧集自动跳过",
+                    description = "",
+                    isSelected = false,
+                    accentColor = accentColor,
+                    requestFocus = !canSkipNow,
+                    onSelect = {
+                        onSetSkipIntroSeconds(currentPosSec)
+                        onDismiss()
+                    }
+                )
+            }
+        }
+        itemsIndexed(presets, key = { _, sec -> "preset_$sec" }) { index, presetSec ->
+            val isSelected = currentSkipSeconds == presetSec
+            TvTrackItem(
+                title = if (presetSec == 0) "关闭跳过片头" else "跳过 ${presetSec} 秒 (${PlayerPreferences.formatSkipIntroDuration(presetSec)})",
+                subtitle = if (presetSec == 0) "不自动跳过片头" else "同剧集播放时自动跳过前 ${presetSec} 秒",
+                description = "",
+                isSelected = isSelected,
+                accentColor = accentColor,
+                requestFocus = !canSkipNow && currentPosSec < 5 && (isSelected || index == 0),
+                onSelect = {
+                    onSetSkipIntroSeconds(presetSec)
+                    onDismiss()
+                }
+            )
+        }
+    }
+}
 
 @Composable
 fun AudioTrackSelectionDialog(

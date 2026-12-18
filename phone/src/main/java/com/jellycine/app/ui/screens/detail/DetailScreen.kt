@@ -123,6 +123,7 @@ fun DetailScreenContainer(
     var availableNextEpisodeId by remember { mutableStateOf<String?>(null) }
     var preferredAudioStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var preferredSubtitleStreamIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var preferredMediaSourceId by remember { mutableStateOf<String?>(null) }
     var trackSelectionSyncVersion by rememberSaveable { mutableStateOf(0) }
 
     // Navigation state
@@ -356,7 +357,11 @@ fun DetailScreenContainer(
                         episodeError = exception.message
                         isEpisodeLoading = false
                     } else {
-                        error = exception.message
+                        // 版本条目可能不是服务器上的独立条目：保持详情页，
+                        // 播放阶段会直接使用已选中的媒体源（mediaSourceId）。
+                        if (preferredMediaSourceId.isNullOrBlank()) {
+                            error = exception.message
+                        }
                         isLoading = false
                     }
                 }
@@ -442,6 +447,9 @@ fun DetailScreenContainer(
                     },
                     onSimilarItemClick = onNavigateToDetail,
                     onVersionItemSelected = ::selectLocalVersion,
+                    onPreferredMediaSourceIdChanged = { mediaSourceId ->
+                        preferredMediaSourceId = mediaSourceId
+                    },
                     onPersonClick = onNavigateToPerson,
                     onCastButtonClick = ::openCastingDisplay,
                     onSeriesOverviewClick = ::navigateToSeriesOverview,
@@ -454,6 +462,7 @@ fun DetailScreenContainer(
     }
 
     LaunchedEffect(itemId, activeServerId) {
+        preferredMediaSourceId = null
         try {
             if (item == null) {
                 isLoading = true
@@ -645,6 +654,7 @@ fun DetailScreenContainer(
                 initialItemDetails = initialPlaybackItemDetails,
                 preferredAudioStreamIndex = preferredAudioStreamIndex,
                 preferredSubtitleStreamIndex = preferredSubtitleStreamIndex,
+                preferredMediaSourceId = preferredMediaSourceId,
                 onPreferredStreamIndexesChanged = { audioStreamIndex, subtitleStreamIndex ->
                     preferredAudioStreamIndex = audioStreamIndex
                     preferredSubtitleStreamIndex = subtitleStreamIndex
@@ -779,6 +789,7 @@ fun DetailScreen(
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
     onSimilarItemClick: (String) -> Unit = {},
     onVersionItemSelected: (String) -> Unit = {},
+    onPreferredMediaSourceIdChanged: (String?) -> Unit = {},
     onPersonClick: (String) -> Unit = {},
     onCastButtonClick: () -> Unit = {},
     onSeriesOverviewClick: (String) -> Unit = {},
@@ -795,6 +806,7 @@ fun DetailScreen(
         onPreferredStreamIndexesChanged = onPreferredStreamIndexesChanged,
         onSimilarItemClick = onSimilarItemClick,
         onVersionItemSelected = onVersionItemSelected,
+        onPreferredMediaSourceIdChanged = onPreferredMediaSourceIdChanged,
         onPersonClick = onPersonClick,
         onCastButtonClick = onCastButtonClick,
         onSeriesOverviewClick = onSeriesOverviewClick,

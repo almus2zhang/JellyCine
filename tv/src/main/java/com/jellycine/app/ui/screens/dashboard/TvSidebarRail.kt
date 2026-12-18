@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -210,6 +211,15 @@ private fun TvSidebarItem(
             .onFocusChanged { state ->
                 isFocused = state.isFocused
             }
+            .graphicsLayer {
+                val scale = if (isFocused) 1.06f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(
+                if (isFocused) Color.White.copy(alpha = 0.1f) else Color.Transparent,
+                RoundedCornerShape(10.dp)
+            )
             .clickable(onClick = onClick)
             .focusable()
             .padding(

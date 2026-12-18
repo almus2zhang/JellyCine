@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
@@ -71,6 +70,7 @@ fun DetailContent(
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
     onSimilarItemClick: (String) -> Unit = {},
     onVersionItemSelected: (String) -> Unit = {},
+    onPreferredMediaSourceIdChanged: (String?) -> Unit = {},
     onPersonClick: (String) -> Unit = {},
     onSeasonClick: (String, String, String?, String?, String?) -> Unit = { _, _, _, _, _ -> }
 ) {
@@ -79,13 +79,6 @@ fun DetailContent(
     val playerPreferences = remember { PlayerPreferences(context) }
     val preferences = remember { Preferences(context) }
     val coroutineScope = rememberCoroutineScope()
-    var userProfileImageUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        val user = runCatching { mediaRepository.getCurrentUser().getOrNull() }.getOrNull()
-        userProfileImageUrl = runCatching {
-            mediaRepository.getUserProfileImageUrl(user?.primaryImageTag)
-        }.getOrNull()
-    }
     val userDataRefreshEvent by UserDataRefreshSignals.refreshEvent.collectAsState()
     val mergeVersionsEnabled by preferences.MergeVersionsEnabled()
         .collectAsState(initial = preferences.isMergeVersionsEnabled())
@@ -143,11 +136,14 @@ fun DetailContent(
     val runtimeTicks = item.runTimeTicks
     val playbackPositionTicks = item.userData?.playbackPositionTicks ?: 0L
     val isPartiallyWatched = runtimeTicks != null && playbackPositionTicks > 0L && playbackPositionTicks < runtimeTicks
-    val playButtonText = if (isPartiallyWatched) {
-        val remainingTicks = (runtimeTicks - playbackPositionTicks).coerceAtLeast(0L)
-        "${CodecUtils.formatRuntime(remainingTicks)} left"
-    } else {
-        "Play"
+    val playButtonText = when {
+        isPartiallyWatched -> {
+            val remainingTicks = (runtimeTicks - playbackPositionTicks).coerceAtLeast(0L)
+            "${CodecUtils.formatRuntime(remainingTicks)} left"
+        }
+
+        isSeries && playbackPositionTicks > 0L -> "Resume"
+        else -> "Play"
     }
     val logoFallbackTitle = if (isEpisode) {
         item.seriesName?.takeIf { it.isNotBlank() }
@@ -419,13 +415,24 @@ fun DetailContent(
         return audioStreamIndex to subtitleStreamIndex
     }
 
+    // 版本标签 -> 该版本真正对应的媒体源（与标签取值使用同一来源，避免取到服务器默认源）
+    val versionMediaSourceId: (String) -> String? = { option ->
+        localVersionEntries
+            .firstOrNull { (label, _) -> label == option }
+            ?.second
+            ?.activeDetailMediaSources()
+            ?.firstOrNull()
+            ?.id
+            ?.takeIf { it.isNotBlank() }
+    }
+
     val onVideoOptionSelected: (String) -> Unit = { option ->
         val selectedVersion = localVersionEntries.firstOrNull { (label, _) -> label == option }?.second
         val selectedVersionId = selectedVersion?.id
+        selectedVideo = option
+        onPreferredMediaSourceIdChanged(versionMediaSourceId(option))
         if (selectedVersionId != null && selectedVersionId != item.id) {
             onVersionItemSelected(selectedVersionId)
-        } else {
-            selectedVideo = option
         }
     }
     val onAudioOptionSelected: (String) -> Unit = { option ->
@@ -452,10 +459,15 @@ fun DetailContent(
 
     val playFocusRequester = remember { FocusRequester() }
     val favoriteFocusRequester = remember { FocusRequester() }
-    val watchedFocusRequester = remember { FocusRequester() }
-    val profileFocusRequester = remember { FocusRequester() }
+    val audioFocusRequester = remember { FocusRequester() }
+    val subtitleFocusRequester = remember { FocusRequester() }
+    val castFocusRequester = remember { FocusRequester() }
     var contentPanelPage by remember { mutableStateOf(0) }
     val showContentPanel = contentPanelPage > 0
+
+    LaunchedEffect(item.id) {
+        runCatching { playFocusRequester.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
@@ -510,44 +522,6 @@ fun DetailContent(
                     )
                 )
         )
-
-        // User profile avatar
-        var profileFocused by remember { mutableStateOf(false) }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 24.dp, end = 32.dp)
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    if (profileFocused) Color.White.copy(alpha = 0.3f)
-                    else Color.White.copy(alpha = 0.12f)
-                )
-                .focusRequester(profileFocusRequester)
-                .onFocusChanged { profileFocused = it.isFocused }
-                .focusProperties {
-                    down = if (isSeries) watchedFocusRequester else playFocusRequester
-                }
-                .focusable(),
-            contentAlignment = Alignment.Center
-        ) {
-            if (!userProfileImageUrl.isNullOrBlank()) {
-                JellyfinPosterImage(
-                    imageUrl = userProfileImageUrl,
-                    contentDescription = "User",
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                    context = context,
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = "User",
-                    tint = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
 
         AnimatedVisibility(
             visible = !showContentPanel,
@@ -712,34 +686,43 @@ fun DetailContent(
                         onSubtitleOptionSelected = onSubtitleOptionSelected
                     )
 
-                    if (isSeries) {
-                        SeriesHeroActions(
-                            isFavorite = isFavorite,
-                            isWatched = isWatched,
-                            watchedFocusRequester = watchedFocusRequester,
-                            favoriteFocusRequester = favoriteFocusRequester,
-                            onWatchedClick = ::toggleWatched,
-                            onFavoriteClick = ::toggleFavorite,
-                            onDownPressed = { contentPanelPage = 1 }
-                        )
-                    } else {
-                        DetailHeroActions(
-                            playButtonText = playButtonText,
-                            isFavorite = isFavorite,
-                            playFocusRequester = playFocusRequester,
-                            favoriteFocusRequester = favoriteFocusRequester,
-                            onPlayClick = {
-                                val (selectedAudioStreamIndex, selectedSubtitleStreamIndex) =
-                                    persistTrackSelection(
-                                        audioOption = selectedAudio,
-                                        subtitleOption = selectedSubtitle
-                                    )
-                                onPlayClick(selectedAudioStreamIndex, selectedSubtitleStreamIndex)
-                            },
-                            onFavoriteClick = ::toggleFavorite,
-                            onDownPressed = { contentPanelPage = 1 }
-                        )
-                    }
+                    DetailHeroActions(
+                        playButtonText = playButtonText,
+                        isFavorite = isFavorite,
+                        audioLabel = "Audio",
+                        subtitleLabel = "Subtitles",
+                        playFocusRequester = playFocusRequester,
+                        favoriteFocusRequester = favoriteFocusRequester,
+                        audioFocusRequester = audioFocusRequester,
+                        subtitleFocusRequester = subtitleFocusRequester,
+                        onPlayClick = {
+                            // 播放前把「当前展示的版本」对应媒体源带上，
+                            // 否则默认版本会被服务器的默认源（如 4K）覆盖
+                            onPreferredMediaSourceIdChanged(
+                                versionMediaSourceId(displayedSelectedVideo)
+                            )
+                            val (selectedAudioStreamIndex, selectedSubtitleStreamIndex) =
+                                persistTrackSelection(
+                                    audioOption = selectedAudio,
+                                    subtitleOption = selectedSubtitle
+                                )
+                            onPlayClick(selectedAudioStreamIndex, selectedSubtitleStreamIndex)
+                        },
+                        onFavoriteClick = ::toggleFavorite,
+                        onAudioClick = {
+                            if (audioOptions.isNotEmpty()) {
+                                val currentIndex = audioOptions.indexOf(selectedAudio).coerceAtLeast(0)
+                                onAudioOptionSelected(audioOptions[(currentIndex + 1) % audioOptions.size])
+                            }
+                        },
+                        onSubtitleClick = {
+                            if (subtitleOptions.isNotEmpty()) {
+                                val currentIndex = subtitleOptions.indexOf(selectedSubtitle).coerceAtLeast(0)
+                                onSubtitleOptionSelected(subtitleOptions[(currentIndex + 1) % subtitleOptions.size])
+                            }
+                        },
+                        onDownPressed = { contentPanelPage = 1 }
+                    )
                 }
         }
 
@@ -774,10 +757,13 @@ fun DetailContent(
 
                 isSeries && contentPanelPage >= 2 -> {
                     val castListState = rememberLazyListState()
-                    val castIsAtTop = remember {
-                        derivedStateOf {
-                            castListState.firstVisibleItemIndex == 0 &&
-                                castListState.firstVisibleItemScrollOffset == 0
+                    val returnToSeasons: () -> Boolean = {
+                        contentPanelPage = 1
+                        true
+                    }
+                    LaunchedEffect(contentPanelPage) {
+                        if (contentPanelPage >= 2) {
+                            runCatching { castFocusRequester.requestFocus() }
                         }
                     }
                     LazyColumn(
@@ -786,9 +772,8 @@ fun DetailContent(
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = 0.92f))
                             .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && castIsAtTop.value) {
-                                    contentPanelPage = 1
-                                    true
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                    returnToSeasons()
                                 } else {
                                     false
                                 }
@@ -796,6 +781,23 @@ fun DetailContent(
                         contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        item(key = "cast_exit") {
+                            Box(
+                                modifier = Modifier
+                                    .height(1.dp)
+                                    .focusRequester(castFocusRequester)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown &&
+                                            event.key == Key.DirectionUp
+                                        ) {
+                                            returnToSeasons()
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    .focusable()
+                            )
+                        }
                         if (!item.people.isNullOrEmpty()) {
                             item(key = "cast") {
                                 BoxSetCastRow(

@@ -357,11 +357,13 @@ internal class MediaServerApiClient(
         subtitleStreamIndex: Int?,
         enableDirectPlay: Boolean?,
         enableDirectStream: Boolean?,
-        enableTranscoding: Boolean?
+        enableTranscoding: Boolean?,
+        mediaSourceId: String?
     ): ApiResponse<PlaybackInfoResponse> = get(
         endpoint = "Items/$itemId/PlaybackInfo",
         queryParameters = listOf(
             "userId" to userId,
+            "mediaSourceId" to mediaSourceId,
             "maxStreamingBitrate" to maxStreamingBitrate,
             "audioStreamIndex" to audioStreamIndex,
             "subtitleStreamIndex" to subtitleStreamIndex,

@@ -40,6 +40,7 @@ import com.jellycine.shared.util.image.imageTagFor
 import com.jellycine.data.model.BaseItemDto
 import com.jellycine.data.model.DownloadStatus
 import com.jellycine.data.model.ItemDownloadState
+import com.jellycine.data.model.MediaSourceInfo
 import com.jellycine.data.model.MediaStream
 import com.jellycine.data.model.MediaUrl
 import com.jellycine.data.model.SeerrRequestState
@@ -98,6 +99,7 @@ fun DetailContent(
     onPreferredStreamIndexesChanged: (Int?, Int?) -> Unit = { _, _ -> },
     onSimilarItemClick: (String) -> Unit = {},
     onVersionItemSelected: (String) -> Unit = {},
+    onPreferredMediaSourceIdChanged: (String?) -> Unit = {},
     onPersonClick: (String) -> Unit = {},
     onCastButtonClick: () -> Unit = {},
     onSeriesOverviewClick: (String) -> Unit = {},
@@ -129,8 +131,12 @@ fun DetailContent(
     }
     val mergeVersionsEnabled by preferences.MergeVersionsEnabled()
         .collectAsState(initial = preferences.isMergeVersionsEnabled())
-    val noImageMode by preferences.NoImageModeEnabled()
+    val noImageModeSetting by preferences.NoImageModeEnabled()
         .collectAsState(initial = preferences.isNoImageModeEnabled())
+    // 无图模式下允许临时查看本条目图片：只影响当前详情页，不写入全局设置，
+    // 返回列表后仍然保持无图模式。
+    var imagePreviewEnabled by remember(item.id) { mutableStateOf(false) }
+    val noImageMode = noImageModeSetting && !imagePreviewEnabled
     val shouldMergeVersions = forceMergeVersions || mergeVersionsEnabled
     val metadataScrollState = rememberScrollState()
     val detailListState = rememberLazyListState()
@@ -268,8 +274,31 @@ fun DetailContent(
         mediaRepository.getPersistedHomeSnapshot()?.isSyncTranscodingAllowed ?: true
     }
     var showDownloadQualityPicker by remember(item.id) { mutableStateOf(false) }
+    var showDownloadVersionPicker by remember(item.id) { mutableStateOf(false) }
+    var selectedDownloadVersion by remember(item.id) { mutableStateOf<MediaSourceInfo?>(null) }
     var pendingSeriesEpisodes by remember(item.id) { mutableStateOf<List<BaseItemDto>?>(null) }
     var downloadErrorDialogMessage by remember(item.id) { mutableStateOf<String?>(null) }
+    val downloadVersions = remember(item.id, item.mediaSources) {
+        item.activeDetailMediaSources()
+    }
+
+    fun startDownload(version: MediaSourceInfo?) {
+        selectedDownloadVersion = version
+        if (isSyncTranscodingAllowed) {
+            showDownloadQualityPicker = true
+        } else {
+            coroutineScope.launch {
+                downloadRepository.enqueueItemDownload(
+                    item = item,
+                    quality = TranscodeProfile("Original", null, null),
+                    audioStreamIndex = null,
+                    mediaSourceId = version?.id
+                ).onFailure { throwable ->
+                    downloadErrorDialogMessage = downloadFailure(rawMessage = throwable.message)
+                }
+            }
+        }
+    }
     var downloadActionMenu by remember(
         item.id,
         itemDownloadState.status,
@@ -670,13 +699,24 @@ fun DetailContent(
         return audioStreamIndex to subtitleStreamIndex
     }
 
+    // 版本标签 -> 该版本真正对应的媒体源（与标签取值用的是同一份来源，避免取到服务器默认源）
+    val versionMediaSourceId: (String) -> String? = { option ->
+        localVersionEntries
+            .firstOrNull { (label, _) -> label == option }
+            ?.second
+            ?.activeDetailMediaSources()
+            ?.firstOrNull()
+            ?.id
+            ?.takeIf { it.isNotBlank() }
+    }
+
     val onVideoOptionSelected: (String) -> Unit = { option ->
         val selectedVersion = localVersionEntries.firstOrNull { (label, _) -> label == option }?.second
         val selectedVersionId = selectedVersion?.id
+        selectedVideo = option
+        onPreferredMediaSourceIdChanged(versionMediaSourceId(option))
         if (selectedVersionId != null && selectedVersionId != item.id) {
             onVersionItemSelected(selectedVersionId)
-        } else {
-            selectedVideo = option
         }
     }
     val onAudioOptionSelected: (String) -> Unit = { option ->
@@ -1118,6 +1158,11 @@ fun DetailContent(
                                 isFavorite = isFavorite,
                                 hasTrailer = hasTrailer,
                                 onPlayClick = {
+                                    // 播放前把「当前展示的版本」对应媒体源带上，
+                                    // 否则默认版本会被服务器的默认源（如 4K）覆盖
+                                    onPreferredMediaSourceIdChanged(
+                                        versionMediaSourceId(displayedSelectedVideo)
+                                    )
                                     val (selectedAudioStreamIndex, selectedSubtitleStreamIndex) =
                                         persistTrackSelection(
                                             audioOption = selectedAudio,
@@ -1130,17 +1175,10 @@ fun DetailContent(
                                 },
                                 onTrailerClick = ::playTrailer,
                                 onDownloadClick = {
-                                    if (isSyncTranscodingAllowed) {
-                                        showDownloadQualityPicker = true
+                                    if (downloadVersions.size > 1 && pendingSeriesEpisodes == null) {
+                                        showDownloadVersionPicker = true
                                     } else {
-                                        coroutineScope.launch {
-                                            downloadRepository.enqueueItemDownload(
-                                                item, TranscodeProfile("Original", null, null), null
-                                            ).onFailure { throwable ->
-                                                downloadErrorDialogMessage =
-                                                    downloadFailure(rawMessage = throwable.message)
-                                            }
-                                        }
+                                        startDownload(downloadVersions.singleOrNull())
                                     }
                                 },
                                 onDownloadMenuChange = { expanded ->
@@ -1403,6 +1441,9 @@ fun DetailContent(
                 onCastButtonClick = onCastButtonClick,
                 canDelete = canDeleteMedia,
                 onDeleteClick = { showDeleteConfirmation = true },
+                showImagePreviewToggle = noImageModeSetting,
+                isImagePreviewEnabled = imagePreviewEnabled,
+                onToggleImagePreview = { imagePreviewEnabled = !imagePreviewEnabled },
                 modifier = Modifier.align(Alignment.TopEnd)
             )
         }
@@ -1643,6 +1684,7 @@ fun DetailContent(
                     .flatMap { seasonId -> dialogState.episodesBySeasonId[seasonId].orEmpty() }
                     .distinctBy { it.id }
                 seriesStorageSelectionDialogState = null
+                selectedDownloadVersion = null
                 if (isSyncTranscodingAllowed) {
                     pendingSeriesEpisodes = selectedEpisodes
                     showDownloadQualityPicker = true
@@ -1668,16 +1710,28 @@ fun DetailContent(
         }
     )
 
+    if (showDownloadVersionPicker) {
+        DownloadVersionPicker(
+            versions = downloadVersions,
+            onDismiss = { showDownloadVersionPicker = false },
+            onSelected = { version ->
+                showDownloadVersionPicker = false
+                startDownload(version)
+            }
+        )
+    }
+
     if (showDownloadQualityPicker) {
-        val videoStream = remember(item.id, effectiveMediaStreams) {
-            effectiveMediaStreams
+        val versionStreams = selectedDownloadVersion?.mediaStreams ?: effectiveMediaStreams
+        val videoStream = remember(item.id, versionStreams) {
+            versionStreams
                 .firstOrNull { it.type.equals("Video", ignoreCase = true) }
         }
-        val primarySource = remember(item.id, item.mediaSources) {
-            item.mediaSources?.firstOrNull()
+        val primarySource = remember(item.id, selectedDownloadVersion, item.mediaSources) {
+            selectedDownloadVersion ?: item.mediaSources?.firstOrNull()
         }
-        val audioStreams = remember(item.id, effectiveMediaStreams) {
-            effectiveMediaStreams.filter { it.type.equals("Audio", ignoreCase = true) }
+        val audioStreams = remember(item.id, versionStreams) {
+            versionStreams.filter { it.type.equals("Audio", ignoreCase = true) }
         }
         DownloadQualityPicker(
             runtimeTicks = item.runTimeTicks,
@@ -1688,11 +1742,13 @@ fun DetailContent(
             onDismiss = {
                 showDownloadQualityPicker = false
                 pendingSeriesEpisodes = null
+                selectedDownloadVersion = null
             },
             onSelected = { selection ->
                 showDownloadQualityPicker = false
                 val episodes = pendingSeriesEpisodes
                 pendingSeriesEpisodes = null
+                val mediaSourceId = selectedDownloadVersion?.id
                 coroutineScope.launch {
                     if (episodes != null) {
                         seriesQueueInProgress = true
@@ -1708,12 +1764,16 @@ fun DetailContent(
                         }
                     } else {
                         downloadRepository.enqueueItemDownload(
-                            item, selection.quality, selection.audioStreamIndex
+                            item = item,
+                            quality = selection.quality,
+                            audioStreamIndex = selection.audioStreamIndex,
+                            mediaSourceId = mediaSourceId
                         ).onFailure { throwable ->
                             downloadErrorDialogMessage =
                                 downloadFailure(rawMessage = throwable.message)
                         }
                     }
+                    selectedDownloadVersion = null
                 }
             }
         )
@@ -1729,6 +1789,9 @@ private fun DetailActionsOverlay(
     onCastButtonClick: () -> Unit,
     canDelete: Boolean = false,
     onDeleteClick: () -> Unit = {},
+    showImagePreviewToggle: Boolean = false,
+    isImagePreviewEnabled: Boolean = false,
+    onToggleImagePreview: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     CompactTopChip(
@@ -1745,6 +1808,13 @@ private fun DetailActionsOverlay(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp)
         ) {
+            if (showImagePreviewToggle) {
+                ImagePreviewToggleButton(
+                    isPreviewEnabled = isImagePreviewEnabled,
+                    onClick = onToggleImagePreview,
+                    size = 30.dp
+                )
+            }
             WatchedActionButton(
                 isWatched = isWatched,
                 onClick = onWatchedClick,
@@ -1761,6 +1831,35 @@ private fun DetailActionsOverlay(
                 size = 30.dp
             )
         }
+    }
+}
+
+/**
+ * 无图模式下的临时预览开关：只让当前详情页显示图片，不修改全局无图设置。
+ */
+@Composable
+private fun ImagePreviewToggleButton(
+    isPreviewEnabled: Boolean,
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 30.dp
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isPreviewEnabled) Icons.Rounded.HideImage else Icons.Rounded.Image,
+            contentDescription = if (isPreviewEnabled) {
+                stringResource(R.string.detail_image_preview_hide)
+            } else {
+                stringResource(R.string.detail_image_preview_show)
+            },
+            tint = if (isPreviewEnabled) MaterialTheme.colorScheme.primary else Color.White,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

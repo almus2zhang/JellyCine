@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SkipNext
@@ -78,6 +79,10 @@ fun InterfaceSettingsScreen(
     val mergeVersionsEnabled by preferences.MergeVersionsEnabled()
         .collectAsStateWithLifecycle(
             initialValue = preferences.isMergeVersionsEnabled()
+        )
+    val noImageModeEnabled by preferences.NoImageModeEnabled()
+        .collectAsStateWithLifecycle(
+            initialValue = preferences.isNoImageModeEnabled()
         )
 
     Scaffold(
@@ -162,6 +167,18 @@ fun InterfaceSettingsScreen(
                         checked = mergeVersionsEnabled,
                         onCheckedChange = preferences::setMergeVersionsEnabled,
                         accentColor = Color(0xFF14B8A6)
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    InterfaceSwitchItem(
+                        icon = Icons.Rounded.HideImage,
+                        title = stringResource(R.string.no_image_mode),
+                        subtitle = stringResource(R.string.no_image_mode_desc),
+                        checked = noImageModeEnabled,
+                        onCheckedChange = preferences::setNoImageModeEnabled,
+                        accentColor = Color(0xFF94A3B8)
                     )
                     if (isEmbyServer) {
                         HorizontalDivider(

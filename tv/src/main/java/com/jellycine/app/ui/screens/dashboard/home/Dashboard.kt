@@ -1190,6 +1190,11 @@ fun Dashboard(
         .collectAsStateWithLifecycle(
             initialValue = preferences.isFeatureCarouselEnabled()
         )
+    val noImageModeEnabled by preferences.NoImageModeEnabled()
+        .collectAsStateWithLifecycle(
+            initialValue = preferences.isNoImageModeEnabled()
+        )
+    val effectiveFeatureCarouselEnabled = featureCarouselEnabled && !noImageModeEnabled
     val continueWatchingEnabled by preferences.ContinueWatchingEnabled()
         .collectAsStateWithLifecycle(
             initialValue = preferences.isContinueWatchingEnabled()
@@ -1205,8 +1210,8 @@ fun Dashboard(
     val serverSwitchDialogsState = rememberServerSwitchDialogsState()
     val userDataRefreshEvent by UserDataRefreshSignals.refreshEvent.collectAsState()
 
-    LaunchedEffect(featureCarouselEnabled) {
-        if (!featureCarouselEnabled && selectedCategory != HomeCategory.HOME) {
+    LaunchedEffect(effectiveFeatureCarouselEnabled) {
+        if (!effectiveFeatureCarouselEnabled && selectedCategory != HomeCategory.HOME) {
             selectedCategory = HomeCategory.HOME
         }
     }
@@ -1254,8 +1259,8 @@ fun Dashboard(
                 }.thenBy { it.username.lowercase() }
             )
     }
-    LaunchedEffect(featureCarouselEnabled, dashboardSessionKey, HeaderUserName) {
-        if (featureCarouselEnabled) return@LaunchedEffect
+    LaunchedEffect(effectiveFeatureCarouselEnabled, dashboardSessionKey, HeaderUserName) {
+        if (effectiveFeatureCarouselEnabled) return@LaunchedEffect
 
         if (!noCarouselProfileImageUrl.isNullOrBlank()) return@LaunchedEffect
 
@@ -1375,7 +1380,7 @@ fun Dashboard(
             key = "featured_$selectedCategory",
             config = QueryConfig(
                 staleTime = 300_000L,
-                enabled = isTabActive && isNetworkAvailable && featureCarouselEnabled,
+                enabled = isTabActive && isNetworkAvailable && effectiveFeatureCarouselEnabled,
                 requestTimeoutMs = networkRequestTimeoutMs
             )
         ) {
@@ -1775,7 +1780,7 @@ fun Dashboard(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
                 contentPadding = PaddingValues(bottom = 100.dp)
             ) {
-                if (featureCarouselEnabled) {
+                if (effectiveFeatureCarouselEnabled) {
                     item(key = "feature_tab") {
                         FeatureTab(
                             featuredItems = FeaturedItems,

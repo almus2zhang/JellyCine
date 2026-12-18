@@ -191,7 +191,8 @@ interface MediaServerApi {
         subtitleStreamIndex: Int? = null,
         enableDirectPlay: Boolean? = null,
         enableDirectStream: Boolean? = null,
-        enableTranscoding: Boolean? = null
+        enableTranscoding: Boolean? = null,
+        mediaSourceId: String? = null
     ): ApiResponse<PlaybackInfoResponse>
 
     suspend fun getPlaybackInfoPost(

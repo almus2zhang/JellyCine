@@ -66,7 +66,10 @@ data class PlayerState(
     val videoScale: Float = 1f,
     val videoOffsetX: Float = 0f,
     val videoOffsetY: Float = 0f,
-    val aspectRatioMode: String = "默认全屏"
+    val aspectRatioMode: String = "默认全屏",
+    val playbackSpeed: Float = 1.0f,
+    val skipIntroScopeKey: String? = null,
+    val customSkipIntroSeconds: Int = 0
 )
 
 data class ChapterMarker(

@@ -235,7 +235,8 @@ class DownloadRepository(context: Context) {
     suspend fun enqueueItemDownload(
         item: BaseItemDto,
         quality: TranscodeProfile? = null,
-        audioStreamIndex: Int? = null
+        audioStreamIndex: Int? = null,
+        mediaSourceId: String? = null
     ): Result<Long> = withContext(Dispatchers.IO) {
         val itemId = item.id ?: return@withContext Result.failure(Exception(messages.itemIdUnavailable))
         val current = stateFlows.getOrPut(itemId) { MutableStateFlow(ItemDownloadState()) }.value
@@ -264,9 +265,10 @@ class DownloadRepository(context: Context) {
                 maxBitrate = quality!!.maxBitrate!!,
                 maxHeight = quality.maxHeight!!,
                 audioStreamIndex = audioStreamIndex,
-                startTimeTicks = startTimeTicks
+                startTimeTicks = startTimeTicks,
+                mediaSourceId = mediaSourceId
             ).getOrElse {
-                mediaRepository.getItemDownloadRequest(itemId).getOrElse { fallbackError ->
+                mediaRepository.getItemDownloadRequest(itemId, mediaSourceId).getOrElse { fallbackError ->
                     val failureState = ItemDownloadState(
                         status = DownloadStatus.FAILED,
                         progress = 0f,
@@ -277,7 +279,7 @@ class DownloadRepository(context: Context) {
                 }
             }
         } else {
-            mediaRepository.getItemDownloadRequest(itemId).getOrElse {
+            mediaRepository.getItemDownloadRequest(itemId, mediaSourceId).getOrElse {
                 val failureState = ItemDownloadState(
                     status = DownloadStatus.FAILED,
                     progress = 0f,

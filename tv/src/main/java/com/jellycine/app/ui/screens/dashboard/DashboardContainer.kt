@@ -41,6 +41,7 @@ import com.jellycine.app.ui.screens.dashboard.media.Discover
 import com.jellycine.app.ui.screens.dashboard.search.SearchContainer
 import com.jellycine.app.ui.screens.dashboard.settings.Settings
 import com.jellycine.app.ui.screens.iptv.IptvScreen
+import com.jellycine.app.ui.remote.TvRemoteBus
 import com.jellycine.data.model.BaseItemDto
 import com.jellycine.data.network.NetworkModule
 
@@ -72,7 +73,12 @@ fun DashboardContainer(
     val dashboardFocus = rememberTvDashboardFocusState()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: DashboardDestination.Home.route
+    val isLiveTvRoute = currentRoute == DashboardDestination.LiveTv.route
     var railHasFocus by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isLiveTvRoute) {
+        if (isLiveTvRoute) railHasFocus = false
+    }
 
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
@@ -105,13 +111,22 @@ fun DashboardContainer(
         }
     }
 
+    LaunchedEffect(Unit) {
+        if (TvRemoteBus.consumeSettingsRequest()) {
+            navigateToDestination(DashboardDestination.Settings)
+        }
+        TvRemoteBus.settings.collect {
+            navigateToDestination(DashboardDestination.Settings)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0A0A))
     ) {
         val railSlotWidth by animateDpAsState(
-            targetValue = if (railHasFocus) 130.dp else 48.dp,
+            targetValue = if (isLiveTvRoute) 0.dp else if (railHasFocus) 130.dp else 48.dp,
             label = "dashboard_rail_slot_width"
         )
 
@@ -124,7 +139,7 @@ fun DashboardContainer(
                 startDestination = DashboardDestination.Home.route,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = railSlotWidth)
+                    .padding(start = if (isLiveTvRoute) 0.dp else railSlotWidth)
             ) {
                 composable(
                     route = DashboardDestination.Home.route,
@@ -207,12 +222,13 @@ fun DashboardContainer(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .width(railSlotWidth)
-                    .fillMaxHeight()
-            ) {
-                TvSidebarRail(
+            if (!isLiveTvRoute) {
+                Box(
+                    modifier = Modifier
+                        .width(railSlotWidth)
+                        .fillMaxHeight()
+                ) {
+                    TvSidebarRail(
                     destinations = destinations,
                     currentRoute = currentRoute,
                     entryFocusRequester = dashboardFocus.sidebar,
@@ -241,6 +257,7 @@ fun DashboardContainer(
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(start = 8.dp, top = 112.dp)
                 )
+                }
             }
         }
     }
