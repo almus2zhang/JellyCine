@@ -246,5 +246,8 @@ data class ChapterInfo(
     val imageDateModified: String? = null,
     
     @SerialName("ImageTag")
-    val imageTag: String? = null
+    val imageTag: String? = null,
+
+    @SerialName("MarkerType")
+    val markerType: String? = null
 )

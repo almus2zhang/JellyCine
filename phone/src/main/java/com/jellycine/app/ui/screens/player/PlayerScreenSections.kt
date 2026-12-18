@@ -652,13 +652,12 @@ internal fun BoxScope.PlayerOverlayHost(
     AnimatedVisibility(
         visible = activeSkippableSegment != null &&
             activeSkippableSegment.type != SkippableSegmentType.CREDITS &&
-            uiState.controlsVisible &&
             !isInPipMode,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 24.dp, bottom = 28.dp)
+            .padding(end = 24.dp, bottom = if (uiState.controlsVisible) 108.dp else 28.dp)
     ) {
         FilledTonalButton(
             onClick = {
@@ -692,13 +691,14 @@ internal fun BoxScope.PlayerOverlayHost(
 
     AnimatedVisibility(
         visible = activeCreditsSegment != null &&
+            canWatchNextEpisode &&
             !dismissedCreditsPrompt &&
             !isInPipMode,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 24.dp, bottom = 28.dp)
+            .padding(end = 24.dp, bottom = if (uiState.controlsVisible) 108.dp else 28.dp)
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp)

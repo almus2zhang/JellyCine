@@ -360,6 +360,7 @@ class PlayerViewModel @Inject constructor(
                 val chapterMarkers = PlaybackMarkerUtils.buildChapterMarkers(itemDetails?.chapters)
                 val playerStartPositionMs = initialSeekPositionMs ?: storedResumePositionMs
                 val introSegment = PlaybackMarkerUtils.extractIntroWindow(itemDetails?.chapters)
+                val creditsSegment = PlaybackMarkerUtils.extractCreditsWindow(itemDetails?.chapters)
 
                 var primaryMediaSource: MediaSource? = null
                 var sessionPlaySessionId: String? = null
@@ -674,6 +675,8 @@ class PlayerViewModel @Inject constructor(
                     chapterMarkers = chapterMarkers,
                     introStartMs = introSegment?.startMs,
                     introEndMs = introSegment?.endMs,
+                    creditsStartMs = creditsSegment?.startMs,
+                    creditsEndMs = creditsSegment?.endMs,
                     skipIntroScopeKey = skipIntroScopeKey,
                     customSkipIntroSeconds = customSkipIntroSeconds,
                     isVideoTranscodingAllowed = isVideoTranscodingAllowed,

@@ -486,17 +486,19 @@ fun PlayerScreen(
         currentPlayingMediaId,
         playerState.hasStartedPlayback,
         playerState.customSkipIntroSeconds,
-        playbackDuration
+        playerState.introStartMs,
+        playerState.introEndMs,
+        skipIntroEnabled,
+        playbackDuration,
+        uiState.currentPosition
     ) {
+        if (isLiveStream || !playerState.hasStartedPlayback || autoSkippedIntroMediaId == currentPlayingMediaId) {
+            return@LaunchedEffect
+        }
         val skipSec = playerState.customSkipIntroSeconds
-        if (
-            !isLiveStream &&
-            skipSec > 0 &&
-            playerState.hasStartedPlayback &&
-            autoSkippedIntroMediaId != currentPlayingMediaId
-        ) {
+        val currentPos = uiState.currentPosition
+        if (skipSec > 0) {
             val targetMs = skipSec * 1000L
-            val currentPos = viewModel.getCurrentPosition()
             val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
             if (canJump && currentPos in 0L until targetMs && currentPos < 15_000L) {
                 autoSkippedIntroMediaId = currentPlayingMediaId
@@ -508,6 +510,23 @@ fun PlayerScreen(
                 ).show()
             } else if (currentPos >= targetMs) {
                 autoSkippedIntroMediaId = currentPlayingMediaId
+            }
+        } else if (skipIntroEnabled) {
+            val serverStart = playerState.introStartMs
+            val serverEnd = playerState.introEndMs
+            if (serverStart != null && serverEnd != null && serverEnd > serverStart) {
+                val canJump = playbackDuration <= 0L || serverEnd < playbackDuration - 10_000L
+                if (canJump && currentPos in serverStart until serverEnd && currentPos < serverStart + 10_000L) {
+                    autoSkippedIntroMediaId = currentPlayingMediaId
+                    viewModel.seekTo(serverEnd)
+                    Toast.makeText(
+                        context,
+                        "已自动跳过片头",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (currentPos >= serverEnd) {
+                    autoSkippedIntroMediaId = currentPlayingMediaId
+                }
             }
         }
     }
@@ -558,8 +577,37 @@ fun PlayerScreen(
             }
         }
     }
-    val activeCreditsSegment = activeSkippableSegment?.takeIf {
-        it.type == SkippableSegmentType.CREDITS
+    val activeCreditsSegment = remember(
+        activeSkippableSegment,
+        canWatchNextEpisode,
+        isLiveStream,
+        playerState.isLocked,
+        playerState.creditsStartMs,
+        playbackDuration,
+        uiState.currentPosition
+    ) {
+        val explicitCredits = activeSkippableSegment?.takeIf {
+            it.type == SkippableSegmentType.CREDITS
+        }
+        if (explicitCredits != null) {
+            explicitCredits
+        } else if (
+            canWatchNextEpisode &&
+            !isLiveStream &&
+            !playerState.isLocked &&
+            playerState.creditsStartMs == null &&
+            playbackDuration > 120_000L &&
+            uiState.currentPosition >= playbackDuration - 30_000L
+        ) {
+            SkippableSegmentAction(
+                type = SkippableSegmentType.CREDITS,
+                startMs = playbackDuration - 30_000L,
+                endMs = playbackDuration,
+                seekToMs = playbackDuration
+            )
+        } else {
+            null
+        }
     }
     // canWatchPreviousEpisode & canWatchNextEpisode are calculated above from effective episode IDs
 

@@ -403,17 +403,19 @@ fun PlayerScreen(
         mediaId,
         playerState.hasStartedPlayback,
         playerState.customSkipIntroSeconds,
-        playbackDuration
+        playerState.introStartMs,
+        playerState.introEndMs,
+        skipIntroEnabled,
+        playbackDuration,
+        uiState.currentPosition
     ) {
+        if (isLiveStream || !playerState.hasStartedPlayback || autoSkippedIntroMediaId == mediaId) {
+            return@LaunchedEffect
+        }
         val skipSec = playerState.customSkipIntroSeconds
-        if (
-            !isLiveStream &&
-            skipSec > 0 &&
-            playerState.hasStartedPlayback &&
-            autoSkippedIntroMediaId != mediaId
-        ) {
+        val currentPos = uiState.currentPosition
+        if (skipSec > 0) {
             val targetMs = skipSec * 1000L
-            val currentPos = viewModel.getCurrentPosition()
             val canJump = playbackDuration <= 0L || targetMs < playbackDuration - 10_000L
             if (canJump && currentPos in 0L until targetMs && currentPos < 15_000L) {
                 autoSkippedIntroMediaId = mediaId
@@ -425,6 +427,23 @@ fun PlayerScreen(
                 ).show()
             } else if (currentPos >= targetMs) {
                 autoSkippedIntroMediaId = mediaId
+            }
+        } else if (skipIntroEnabled) {
+            val serverStart = playerState.introStartMs
+            val serverEnd = playerState.introEndMs
+            if (serverStart != null && serverEnd != null && serverEnd > serverStart) {
+                val canJump = playbackDuration <= 0L || serverEnd < playbackDuration - 10_000L
+                if (canJump && currentPos in serverStart until serverEnd && currentPos < serverStart + 10_000L) {
+                    autoSkippedIntroMediaId = mediaId
+                    viewModel.seekTo(serverEnd)
+                    Toast.makeText(
+                        context,
+                        "已自动跳过片头",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (currentPos >= serverEnd) {
+                    autoSkippedIntroMediaId = mediaId
+                }
             }
         }
     }
@@ -470,11 +489,38 @@ fun PlayerScreen(
             null
         }
     }
-    val activeCreditsSegment = activeSkippableSegment?.takeIf {
-        it.type == SkippableSegmentType.CREDITS
-    }
     val canWatchPreviousEpisode = !previousEpisodeId.isNullOrBlank() && onWatchPreviousEpisode != null
     val canWatchNextEpisode = !nextEpisodeId.isNullOrBlank() && onWatchNextEpisode != null
+    val activeCreditsSegment = remember(
+        activeSkippableSegment,
+        canWatchNextEpisode,
+        isLiveStream,
+        playerState.creditsStartMs,
+        playbackDuration,
+        uiState.currentPosition
+    ) {
+        val explicitCredits = activeSkippableSegment?.takeIf {
+            it.type == SkippableSegmentType.CREDITS
+        }
+        if (explicitCredits != null) {
+            explicitCredits
+        } else if (
+            canWatchNextEpisode &&
+            !isLiveStream &&
+            playerState.creditsStartMs == null &&
+            playbackDuration > 120_000L &&
+            uiState.currentPosition >= playbackDuration - 30_000L
+        ) {
+            SkippableSegmentAction(
+                type = SkippableSegmentType.CREDITS,
+                startMs = playbackDuration - 30_000L,
+                endMs = playbackDuration,
+                seekToMs = playbackDuration
+            )
+        } else {
+            null
+        }
+    }
     var nextEpisodeButtonProgress by remember(
         activeCreditsSegment?.startMs,
         activeCreditsSegment?.endMs,
@@ -928,14 +974,13 @@ fun PlayerScreen(
 
         AnimatedVisibility(
             visible = activeSkippableSegment != null &&
-                activeSkippableSegment?.type != SkippableSegmentType.CREDITS &&
-                uiState.controlsVisible,
+                activeSkippableSegment?.type != SkippableSegmentType.CREDITS,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 24.dp, bottom = 28.dp)
+                .padding(end = 36.dp, bottom = if (uiState.controlsVisible) 128.dp else 28.dp)
         ) {
             FilledTonalButton(
                 onClick = {
@@ -969,13 +1014,14 @@ fun PlayerScreen(
 
         AnimatedVisibility(
             visible = activeCreditsSegment != null &&
+                canWatchNextEpisode &&
                 !dismissedCreditsPrompt,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 24.dp, bottom = 28.dp)
+                .padding(end = 36.dp, bottom = if (uiState.controlsVisible) 128.dp else 28.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -179,10 +179,13 @@ fun SkipIntroDialog(
                     ) {
                         DialogHeader(
                             title = "跳过片头",
-                            helperText = if (currentSkipSeconds > 0) {
-                                "当前已设为 ${PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds)}，本剧后续剧集自动跳过"
-                            } else {
-                                "设置片头时长后，同剧集后续播放自动跳过片头"
+                            helperText = when {
+                                currentSkipSeconds > 0 ->
+                                    "当前已设为 ${PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds)}，本剧后续剧集自动跳过"
+                                serverIntroEndMs != null && serverIntroEndMs > 0L ->
+                                    "已识别 Emby 片头（结束于 ${PlayerPreferences.formatSkipIntroDuration((serverIntroEndMs / 1000L).toInt())}），播放时将自动跳过"
+                                else ->
+                                    "未检测到服务端片头，可自定义时长供同剧集自动跳过"
                             },
                             itemCountLabel = "",
                             icon = Icons.Filled.FastForward,
