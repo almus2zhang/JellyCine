@@ -658,6 +658,7 @@ class PlayerViewModel @Inject constructor(
                 val playerPrefs = PlayerPreferences(context)
                 val skipIntroScopeKey = itemDetails?.seriesId?.takeIf { it.isNotBlank() } ?: mediaId
                 val customSkipIntroSeconds = playerPrefs.getCustomSkipIntroSeconds(skipIntroScopeKey)
+                val customSkipOutroSeconds = playerPrefs.getCustomSkipOutroSeconds(skipIntroScopeKey)
                 val currentSpeed = _playerState.value.playbackSpeed
                 if (kotlin.math.abs(currentSpeed - 1.0f) > 0.001f) {
                     exoPlayer?.setPlaybackSpeed(currentSpeed)
@@ -679,6 +680,7 @@ class PlayerViewModel @Inject constructor(
                     creditsEndMs = creditsSegment?.endMs,
                     skipIntroScopeKey = skipIntroScopeKey,
                     customSkipIntroSeconds = customSkipIntroSeconds,
+                    customSkipOutroSeconds = customSkipOutroSeconds,
                     isVideoTranscodingAllowed = isVideoTranscodingAllowed,
                     isAudioTranscodingAllowed = isAudioTranscodingAllowed,
                     currentAudioTranscodeMode = audioTranscodeMode,
@@ -1039,6 +1041,13 @@ class PlayerViewModel @Inject constructor(
         val scopeKey = _playerState.value.skipIntroScopeKey ?: playbackSession.mediaId
         PlayerPreferences(context).setCustomSkipIntroSeconds(scopeKey, clamped)
         _playerState.value = _playerState.value.copy(customSkipIntroSeconds = clamped)
+    }
+
+    fun setCustomSkipOutroSeconds(context: Context, seconds: Int) {
+        val clamped = seconds.coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_OUTRO_SECONDS)
+        val scopeKey = _playerState.value.skipIntroScopeKey ?: playbackSession.mediaId
+        PlayerPreferences(context).setCustomSkipOutroSeconds(scopeKey, clamped)
+        _playerState.value = _playerState.value.copy(customSkipOutroSeconds = clamped)
     }
 
     fun seekToProgress(progress: Float) {

@@ -584,11 +584,26 @@ fun PlayerScreen(
         playerState.isLocked,
         playerState.hasStartedPlayback,
         playerState.creditsStartMs,
+        playerState.customSkipOutroSeconds,
         playbackDuration,
         uiState.currentPosition
     ) {
         if (!playerState.hasStartedPlayback || isLiveStream || playerState.isLocked) {
             null
+        } else if (playerState.customSkipOutroSeconds > 0 && playbackDuration > 60_000L) {
+            val customOutroMs = playerState.customSkipOutroSeconds * 1000L
+            val outroStartMs = (playbackDuration - customOutroMs)
+                .coerceAtLeast((playbackDuration * 0.5).toLong())
+            if (uiState.currentPosition >= outroStartMs && uiState.currentPosition < playbackDuration) {
+                SkippableSegmentAction(
+                    type = SkippableSegmentType.CREDITS,
+                    startMs = outroStartMs,
+                    endMs = playbackDuration,
+                    seekToMs = playbackDuration
+                )
+            } else {
+                null
+            }
         } else {
             val explicitCredits = activeSkippableSegment?.takeIf {
                 it.type == SkippableSegmentType.CREDITS
@@ -927,6 +942,7 @@ fun PlayerScreen(
             showSpeedDialog = showSpeedDialog,
             showSkipIntroDialog = showSkipIntroDialog,
             currentPositionMs = uiState.currentPosition,
+            durationMs = playbackDuration,
             availableStreamingQualityOptions = availableStreamingQualityOptions,
             currentStreamingQuality = currentStreamingQuality,
             currentAudioTranscodeMode = currentAudioTranscodeMode,
@@ -969,9 +985,19 @@ fun PlayerScreen(
                 viewModel.setCustomSkipIntroSeconds(context, seconds)
                 resetAutoHideTimer()
                 val msg = if (seconds > 0) {
-                    "已设置跳过片头：${PlayerPreferences.formatSkipIntroDuration(seconds)}"
+                    "片头已设为 ${PlayerPreferences.formatSkipIntroDuration(seconds)}"
                 } else {
-                    "已关闭跳过片头"
+                    "片头已设为自动"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onSetCustomSkipOutroSeconds = { seconds ->
+                viewModel.setCustomSkipOutroSeconds(context, seconds)
+                resetAutoHideTimer()
+                val msg = if (seconds > 0) {
+                    "片尾已设为剩余 ${PlayerPreferences.formatSkipIntroDuration(seconds)}"
+                } else {
+                    "片尾已设为自动"
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },

@@ -69,7 +69,8 @@ data class PlayerState(
     val aspectRatioMode: String = "默认全屏",
     val playbackSpeed: Float = 1.0f,
     val skipIntroScopeKey: String? = null,
-    val customSkipIntroSeconds: Int = 0
+    val customSkipIntroSeconds: Int = 0,
+    val customSkipOutroSeconds: Int = 0
 )
 
 data class ChapterMarker(

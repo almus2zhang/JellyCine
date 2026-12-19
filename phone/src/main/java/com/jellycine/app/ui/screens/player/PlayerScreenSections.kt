@@ -898,6 +898,7 @@ internal fun PlayerDialogsHost(
     showSpeedDialog: Boolean = false,
     showSkipIntroDialog: Boolean = false,
     currentPositionMs: Long = 0L,
+    durationMs: Long = 0L,
     availableStreamingQualityOptions: List<String>,
     currentStreamingQuality: String,
     currentAudioTranscodeMode: AudioTranscodeMode,
@@ -912,6 +913,7 @@ internal fun PlayerDialogsHost(
     onAudioTranscodingSelected: (AudioTranscodeMode) -> Unit,
     onPlaybackSpeedSelected: (Float) -> Unit = {},
     onSetCustomSkipIntroSeconds: (Int) -> Unit = {},
+    onSetCustomSkipOutroSeconds: (Int) -> Unit = {},
     onSkipIntroNow: (Long) -> Unit = {},
     onDismissAudioTrackDialog: () -> Unit,
     onDismissSubtitleTrackDialog: () -> Unit,
@@ -981,9 +983,12 @@ internal fun PlayerDialogsHost(
     SkipIntroDialog(
         isVisible = showSkipIntroDialog,
         currentSkipSeconds = playerState.customSkipIntroSeconds,
+        currentSkipOutroSeconds = playerState.customSkipOutroSeconds,
         currentPositionMs = currentPositionMs,
+        durationMs = durationMs,
         serverIntroEndMs = playerState.introEndMs,
         onSetSkipIntroSeconds = onSetCustomSkipIntroSeconds,
+        onSetSkipOutroSeconds = onSetCustomSkipOutroSeconds,
         onSkipIntroNow = onSkipIntroNow,
         onDismiss = onDismissSkipIntroDialog
     )

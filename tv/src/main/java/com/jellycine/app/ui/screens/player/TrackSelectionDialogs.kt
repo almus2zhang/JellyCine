@@ -97,15 +97,19 @@ fun PlaybackSpeedSelectionDialog(
 fun SkipIntroSelectionDialog(
     isVisible: Boolean,
     currentSkipSeconds: Int,
+    currentSkipOutroSeconds: Int = 0,
     currentPositionMs: Long,
+    durationMs: Long = 0L,
     serverIntroEndMs: Long?,
     onSetSkipIntroSeconds: (Int) -> Unit,
+    onSetSkipOutroSeconds: (Int) -> Unit = {},
     onSkipIntroNow: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     if (!isVisible) return
 
-    val accentColor = Color(0xFF10B981)
+    val introAccent = Color(0xFF10B981)
+    val outroAccent = Color(0xFF38BDF8)
     val effectiveSkipTargetMs = when {
         currentSkipSeconds > 0 -> currentSkipSeconds * 1000L
         serverIntroEndMs != null && serverIntroEndMs > 0L -> serverIntroEndMs
@@ -114,15 +118,91 @@ fun SkipIntroSelectionDialog(
     val canSkipNow = effectiveSkipTargetMs > currentPositionMs + 1000L
     val currentPosSec = (currentPositionMs / 1000L).toInt()
         .coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
-    val presets = PlayerPreferences.SKIP_INTRO_PRESET_SECONDS
+    val remainingMs = if (durationMs > 0L) (durationMs - currentPositionMs).coerceAtLeast(0L) else 0L
+    val remainingSec = (remainingMs / 1000L).toInt()
+        .coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_OUTRO_SECONDS)
+
+    fun formatClockMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
 
     TvSidePanel(
         title = "片头设置",
         icon = Icons.Filled.FastForward,
-        accentColor = accentColor,
-        trackCount = presets.size,
+        accentColor = introAccent,
+        trackCount = 0,
         onDismiss = onDismiss
     ) {
+        item(key = "time_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "当前 / 剩余",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp
+                )
+                Text(
+                    text = "${formatClockMs(currentPositionMs)} / ${if (durationMs > 0L) formatClockMs(remainingMs) else "--:--"}",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        item(key = "set_intro_outro_quick") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TvCompactChipButton(
+                    text = "设为片头",
+                    accentColor = introAccent,
+                    isHighlighted = true,
+                    requestFocus = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSetSkipIntroSeconds(currentPosSec) }
+                )
+                TvCompactChipButton(
+                    text = "设为片尾",
+                    accentColor = outroAccent,
+                    isHighlighted = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { if (durationMs > 0L) onSetSkipOutroSeconds(remainingSec) }
+                )
+            }
+        }
+        item(key = "intro_adjust_row") {
+            TvSkipAdjustSection(
+                label = "片头",
+                seconds = currentSkipSeconds,
+                maxSeconds = PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS,
+                accentColor = introAccent,
+                onValueChange = onSetSkipIntroSeconds
+            )
+        }
+        item(key = "outro_adjust_row") {
+            TvSkipAdjustSection(
+                label = "片尾(剩余)",
+                seconds = currentSkipOutroSeconds,
+                maxSeconds = PlayerPreferences.MAX_CUSTOM_SKIP_OUTRO_SECONDS,
+                accentColor = outroAccent,
+                onValueChange = onSetSkipOutroSeconds
+            )
+        }
         if (canSkipNow) {
             item(key = "skip_now") {
                 TvTrackItem(
@@ -130,8 +210,8 @@ fun SkipIntroSelectionDialog(
                     subtitle = "跳至 ${PlayerPreferences.formatSkipIntroDuration((effectiveSkipTargetMs / 1000L).toInt())}",
                     description = "",
                     isSelected = false,
-                    accentColor = accentColor,
-                    requestFocus = true,
+                    accentColor = introAccent,
+                    requestFocus = false,
                     onSelect = {
                         onSkipIntroNow(effectiveSkipTargetMs)
                         onDismiss()
@@ -139,37 +219,136 @@ fun SkipIntroSelectionDialog(
                 )
             }
         }
-        if (currentPosSec in 5..PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS) {
-            item(key = "set_current_pos") {
-                TvTrackItem(
-                    title = "以当前时间设为片头",
-                    subtitle = "设为 ${PlayerPreferences.formatSkipIntroDuration(currentPosSec)}，本剧后续剧集自动跳过",
-                    description = "",
-                    isSelected = false,
+    }
+}
+
+@Composable
+private fun TvSkipAdjustSection(
+    label: String,
+    seconds: Int,
+    maxSeconds: Int,
+    accentColor: Color,
+    onValueChange: (Int) -> Unit
+) {
+    val isAuto = seconds <= 0
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = PlayerPreferences.formatSkipIntroDuration(seconds),
+                    color = if (isAuto) Color.White.copy(alpha = 0.65f) else accentColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            TvCompactChipButton(
+                text = "自动",
+                accentColor = accentColor,
+                isHighlighted = isAuto,
+                onClick = { onValueChange(0) }
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(-30, -15, -5, -1).forEach { delta ->
+                TvCompactChipButton(
+                    text = "$delta",
                     accentColor = accentColor,
-                    requestFocus = !canSkipNow,
-                    onSelect = {
-                        onSetSkipIntroSeconds(currentPosSec)
-                        onDismiss()
-                    }
+                    modifier = Modifier.weight(1f),
+                    onClick = { onValueChange((seconds + delta).coerceIn(0, maxSeconds)) }
                 )
             }
         }
-        itemsIndexed(presets, key = { _, sec -> "preset_$sec" }) { index, presetSec ->
-            val isSelected = currentSkipSeconds == presetSec
-            TvTrackItem(
-                title = if (presetSec == 0) "关闭跳过片头" else "跳过 ${presetSec} 秒 (${PlayerPreferences.formatSkipIntroDuration(presetSec)})",
-                subtitle = if (presetSec == 0) "不自动跳过片头" else "同剧集播放时自动跳过前 ${presetSec} 秒",
-                description = "",
-                isSelected = isSelected,
-                accentColor = accentColor,
-                requestFocus = !canSkipNow && currentPosSec < 5 && (isSelected || index == 0),
-                onSelect = {
-                    onSetSkipIntroSeconds(presetSec)
-                    onDismiss()
-                }
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(1, 5, 15, 30).forEach { delta ->
+                TvCompactChipButton(
+                    text = "+$delta",
+                    accentColor = accentColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onValueChange((seconds + delta).coerceIn(0, maxSeconds)) }
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun TvCompactChipButton(
+    text: String,
+    accentColor: Color,
+    isHighlighted: Boolean = false,
+    requestFocus: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val focusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(requestFocus) {
+        if (requestFocus) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                            onClick()
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            }
+            .focusable()
+            .background(
+                color = when {
+                    isFocused -> accentColor
+                    isHighlighted -> accentColor.copy(alpha = 0.25f)
+                    else -> Color.White.copy(alpha = 0.12f)
+                },
+                shape = RoundedCornerShape(8.dp)
+            )
+            .then(
+                if (isFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(8.dp))
+                else Modifier
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (isFocused) Color.Black else Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (isFocused || isHighlighted) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 

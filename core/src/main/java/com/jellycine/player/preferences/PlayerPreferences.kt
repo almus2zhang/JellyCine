@@ -51,6 +51,7 @@ class PlayerPreferences(context: Context) {
         private const val KEY_SLIDE_SEEK_DURATION_SECONDS = "slide_seek_duration_seconds"
         private const val KEY_SKIP_INTRO_ENABLED = "skip_intro_enabled"
         private const val KEY_CUSTOM_SKIP_INTRO_PREFIX = "custom_skip_intro_sec_"
+        private const val KEY_CUSTOM_SKIP_OUTRO_PREFIX = "custom_skip_outro_sec_"
         private const val KEY_CHAPTER_MARKERS_ENABLED = "chapter_markers_enabled"
         private const val KEY_SUBTITLE_TEXT_SIZE = "subtitle_text_size"
         private const val KEY_SUBTITLE_FONT_SIZE_SCALE = "subtitle_font_size_scale"
@@ -156,6 +157,7 @@ class PlayerPreferences(context: Context) {
         val PLAYBACK_SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
         val SKIP_INTRO_PRESET_SECONDS = listOf(0, 30, 60, 90, 120, 150, 180)
         const val MAX_CUSTOM_SKIP_INTRO_SECONDS = 600
+        const val MAX_CUSTOM_SKIP_OUTRO_SECONDS = 600
 
         fun formatPlaybackSpeed(speed: Float): String {
             return when {
@@ -167,14 +169,10 @@ class PlayerPreferences(context: Context) {
         }
 
         fun formatSkipIntroDuration(seconds: Int): String {
-            if (seconds <= 0) return "关闭"
+            if (seconds <= 0) return "自动"
             val mins = seconds / 60
             val secs = seconds % 60
-            return if (mins > 0) {
-                String.format(java.util.Locale.US, "%d:%02d", mins, secs)
-            } else {
-                "${secs}秒"
-            }
+            return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
         }
         const val DEFAULT_USE_DEVICE_VOLUME_IN_PLAYER = false
         const val DEFAULT_USE_DEVICE_BRIGHTNESS_IN_PLAYER = false
@@ -743,6 +741,24 @@ class PlayerPreferences(context: Context) {
                 remove("$KEY_CUSTOM_SKIP_INTRO_PREFIX$normalizedKey")
             } else {
                 putInt("$KEY_CUSTOM_SKIP_INTRO_PREFIX$normalizedKey", clamped)
+            }
+        }.apply()
+    }
+
+    fun getCustomSkipOutroSeconds(scopeKey: String?): Int {
+        val normalizedKey = scopeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return 0
+        return prefs.getInt("$KEY_CUSTOM_SKIP_OUTRO_PREFIX$normalizedKey", 0)
+            .coerceIn(0, MAX_CUSTOM_SKIP_OUTRO_SECONDS)
+    }
+
+    fun setCustomSkipOutroSeconds(scopeKey: String?, seconds: Int) {
+        val normalizedKey = scopeKey?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val clamped = seconds.coerceIn(0, MAX_CUSTOM_SKIP_OUTRO_SECONDS)
+        prefs.edit().apply {
+            if (clamped <= 0) {
+                remove("$KEY_CUSTOM_SKIP_OUTRO_PREFIX$normalizedKey")
+            } else {
+                putInt("$KEY_CUSTOM_SKIP_OUTRO_PREFIX$normalizedKey", clamped)
             }
         }.apply()
     }

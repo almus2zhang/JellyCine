@@ -114,23 +114,40 @@ fun PlaybackSpeedSelectionDialog(
 fun SkipIntroDialog(
     isVisible: Boolean,
     currentSkipSeconds: Int,
+    currentSkipOutroSeconds: Int = 0,
     currentPositionMs: Long,
+    durationMs: Long = 0L,
     serverIntroEndMs: Long?,
     onSetSkipIntroSeconds: (Int) -> Unit,
+    onSetSkipOutroSeconds: (Int) -> Unit = {},
     onSkipIntroNow: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     if (!isVisible) return
 
-    val accentColor = Color(0xFF10B981)
+    val introAccent = Color(0xFF10B981)
+    val outroAccent = Color(0xFF38BDF8)
     val effectiveSkipTargetMs = when {
         currentSkipSeconds > 0 -> currentSkipSeconds * 1000L
         serverIntroEndMs != null && serverIntroEndMs > 0L -> serverIntroEndMs
         else -> 0L
     }
     val canSkipNow = effectiveSkipTargetMs > currentPositionMs + 1000L
-    val currentPosSec = (currentPositionMs / 1000L).toInt()
-        .coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+    val currentPosSec = (currentPositionMs / 1000L).toInt().coerceAtLeast(0)
+    val remainingMs = if (durationMs > 0L) (durationMs - currentPositionMs).coerceAtLeast(0L) else 0L
+    val remainingSec = (remainingMs / 1000L).toInt().coerceAtLeast(0)
+
+    fun formatClockMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -150,8 +167,8 @@ fun SkipIntroDialog(
         ) {
             BoxWithConstraints {
                 val isLandscape = maxWidth > maxHeight
-                val dialogWidthFraction = if (isLandscape) 0.62f else 0.88f
-                val dialogMaxWidth: Dp = if (isLandscape) 420.dp else 460.dp
+                val dialogWidthFraction = if (isLandscape) 0.72f else 0.94f
+                val dialogMaxWidth: Dp = if (isLandscape) 480.dp else 460.dp
 
                 Surface(
                     modifier = Modifier
@@ -162,39 +179,118 @@ fun SkipIntroDialog(
                             indication = null,
                             onClick = {}
                         ),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(22.dp),
                     tonalElevation = 12.dp,
                     shadowElevation = 22.dp,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         width = 1.dp,
-                        color = accentColor.copy(alpha = 0.25f)
+                        color = introAccent.copy(alpha = 0.25f)
                     )
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         DialogHeader(
                             title = "片头设置",
-                            helperText = when {
-                                currentSkipSeconds > 0 ->
-                                    "当前已设为 ${PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds)}，本剧后续剧集自动跳过"
-                                serverIntroEndMs != null && serverIntroEndMs > 0L ->
-                                    "已识别 Emby 片头（结束于 ${PlayerPreferences.formatSkipIntroDuration((serverIntroEndMs / 1000L).toInt())}），播放时将自动跳过"
-                                else ->
-                                    "未检测到服务端片头，可自定义时长供同剧集自动跳过"
+                            helperText = if (serverIntroEndMs != null && serverIntroEndMs > 0L) {
+                                "自动模式将使用 Emby 标记（片头 ${PlayerPreferences.formatSkipIntroDuration((serverIntroEndMs / 1000L).toInt())}）"
+                            } else {
+                                "自定义时长按剧集保存，设为「自动」则使用服务端检测"
                             },
                             itemCountLabel = "",
                             icon = Icons.Filled.FastForward,
-                            accentColor = accentColor,
+                            accentColor = introAccent,
                             trackCount = 0,
                             onClose = onDismiss
                         )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+
+                        // Top bar: [设为片头]  当前时间 / 剩余时间  [设为片尾]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = {
+                                    onSetSkipIntroSeconds(
+                                        currentPosSec.coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = introAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, introAccent.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "设为片头",
+                                    color = introAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(vertical = 7.dp, horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${formatClockMs(currentPositionMs)} / ${if (durationMs > 0L) formatClockMs(remainingMs) else "--:--"}",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Surface(
+                                onClick = {
+                                    if (durationMs > 0L) {
+                                        onSetSkipOutroSeconds(
+                                            remainingSec.coerceIn(0, PlayerPreferences.MAX_CUSTOM_SKIP_OUTRO_SECONDS)
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = outroAccent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, outroAccent.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "设为片尾",
+                                    color = outroAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+
+                        // Row 1: Intro adjustment (30, 15, 5, 1)
+                        SkipDurationAdjustRow(
+                            label = "片头",
+                            seconds = currentSkipSeconds,
+                            maxSeconds = PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS,
+                            accentColor = introAccent,
+                            onValueChange = onSetSkipIntroSeconds
+                        )
+
+                        // Row 2: Outro adjustment (remaining time: 30, 15, 5, 1)
+                        SkipDurationAdjustRow(
+                            label = "片尾(剩余)",
+                            seconds = currentSkipOutroSeconds,
+                            maxSeconds = PlayerPreferences.MAX_CUSTOM_SKIP_OUTRO_SECONDS,
+                            accentColor = outroAccent,
+                            onValueChange = onSetSkipOutroSeconds
+                        )
 
                         if (canSkipNow) {
                             Surface(
@@ -202,14 +298,14 @@ fun SkipIntroDialog(
                                     onSkipIntroNow(effectiveSkipTargetMs)
                                     onDismiss()
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                color = accentColor,
+                                shape = RoundedCornerShape(10.dp),
+                                color = introAccent,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -217,133 +313,107 @@ fun SkipIntroDialog(
                                         imageVector = Icons.Filled.FastForward,
                                         contentDescription = null,
                                         tint = Color.Black,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "立即跳过片头（跳至 ${PlayerPreferences.formatSkipIntroDuration((effectiveSkipTargetMs / 1000L).toInt())}）",
                                         color = Color.Black,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
 
-                        if (currentPosSec in 5..PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS) {
-                            Surface(
-                                onClick = {
-                                    onSetSkipIntroSeconds(currentPosSec)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = accentColor.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "以当前时间设为片头（${PlayerPreferences.formatSkipIntroDuration(currentPosSec)}）",
-                                        color = accentColor,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
+@Composable
+private fun SkipDurationAdjustRow(
+    label: String,
+    seconds: Int,
+    maxSeconds: Int,
+    accentColor: Color,
+    onValueChange: (Int) -> Unit
+) {
+    val isAuto = seconds <= 0
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = PlayerPreferences.formatSkipIntroDuration(seconds),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isAuto) MaterialTheme.colorScheme.onSurfaceVariant else accentColor
+                )
+            }
 
-                        // Fine-tune stepper
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf(-15 to "-15s", -5 to "-5s").forEach { (delta, label) ->
-                                Surface(
-                                    onClick = { onSetSkipIntroSeconds((currentSkipSeconds + delta).coerceAtLeast(0)) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
+            Surface(
+                onClick = { onValueChange(0) },
+                shape = RoundedCornerShape(999.dp),
+                color = if (isAuto) accentColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+            ) {
+                Text(
+                    text = "自动",
+                    fontSize = 11.sp,
+                    fontWeight = if (isAuto) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isAuto) Color.Black else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                )
+            }
+        }
 
-                            Text(
-                                text = PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (currentSkipSeconds > 0) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            listOf(5 to "+5s", 15 to "+15s").forEach { (delta, label) ->
-                                Surface(
-                                    onClick = {
-                                        onSetSkipIntroSeconds(
-                                            (currentSkipSeconds + delta).coerceAtMost(PlayerPreferences.MAX_CUSTOM_SKIP_INTRO_SECONDS)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Preset chips
-                        val presets = PlayerPreferences.SKIP_INTRO_PRESET_SECONDS
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            presets.chunked(4).forEach { rowPresets ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    rowPresets.forEach { presetSec ->
-                                        val isSelected = currentSkipSeconds == presetSec
-                                        Surface(
-                                            onClick = { onSetSkipIntroSeconds(presetSec) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (isSelected) accentColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = if (presetSec == 0) "关闭" else "${presetSec}秒",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        }
-                                    }
-                                    repeat(4 - rowPresets.size) {
-                                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
+        val steps = listOf(-30, -15, -5, -1, 1, 5, 15, 30)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            steps.forEach { delta ->
+                val text = if (delta > 0) "+$delta" else "$delta"
+                Surface(
+                    onClick = { onValueChange((seconds + delta).coerceIn(0, maxSeconds)) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
                     }
                 }
             }
