@@ -199,6 +199,12 @@ fun PlayerScreen(
     var showMediaInfo by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showSkipIntroDialog by remember { mutableStateOf(false) }
+    var pendingSkipToast by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    LaunchedEffect(pendingSkipToast) {
+        val message = pendingSkipToast?.second ?: return@LaunchedEffect
+        delay(3000L)
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var isDeletingMedia by remember { mutableStateOf(false) }
     var mediaInfoSnapshot by remember { mutableStateOf<MediaMetadataInfo?>(null) }
@@ -989,7 +995,7 @@ fun PlayerScreen(
                 } else {
                     "片头已设为自动"
                 }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                pendingSkipToast = System.nanoTime() to msg
             },
             onSetCustomSkipOutroSeconds = { seconds ->
                 viewModel.setCustomSkipOutroSeconds(context, seconds)
@@ -999,7 +1005,7 @@ fun PlayerScreen(
                 } else {
                     "片尾已设为自动"
                 }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                pendingSkipToast = System.nanoTime() to msg
             },
             onSkipIntroNow = { targetMs ->
                 viewModel.seekTo(targetMs)
