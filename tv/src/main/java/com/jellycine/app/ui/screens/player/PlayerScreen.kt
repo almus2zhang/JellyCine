@@ -701,9 +701,10 @@ fun PlayerScreen(
         uiState.controlsVisible,
         playerState.hasStartedPlayback,
         autoHideKey,
-        isScrubbing
+        isScrubbing,
+        showSpeedDialog
     ) {
-        if (uiState.controlsVisible && playerState.hasStartedPlayback && !isScrubbing) {
+        if (uiState.controlsVisible && playerState.hasStartedPlayback && !isScrubbing && !showSpeedDialog) {
             delay(3000L)
             uiState = uiState.copy(controlsVisible = false)
         }
@@ -711,7 +712,7 @@ fun PlayerScreen(
 
     val dialogboxOpen = showAudioTrackDialog || showSubtitleTrackDialog ||
         showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo ||
-        showSpeedDialog || showSkipIntroDialog
+        showSkipIntroDialog
 
     BackHandler {
         when {
@@ -765,7 +766,7 @@ fun PlayerScreen(
 
                 val dialogOpen = showAudioTrackDialog || showSubtitleTrackDialog ||
                     showStreamingQualityDialog || showAudioTranscodingDialog || showMediaInfo ||
-                    showSpeedDialog || showSkipIntroDialog ||
+                    showSkipIntroDialog ||
                     showLiveChannelDrawer
                 if (dialogOpen) return@onPreviewKeyEvent false
 
@@ -878,7 +879,7 @@ fun PlayerScreen(
 
         if (uiState.controlsVisible && !showAudioTrackDialog && !showSubtitleTrackDialog &&
             !showStreamingQualityDialog && !showAudioTranscodingDialog && !showMediaInfo &&
-            !showSpeedDialog && !showSkipIntroDialog
+            !showSkipIntroDialog
         ) {
             ControlsOverlay(
                 title = playerState.mediaTitle,
@@ -965,9 +966,19 @@ fun PlayerScreen(
                 seekForwardSeconds = seekForwardSeconds,
                 playbackSpeed = playerState.playbackSpeed,
                 showSpeedButton = !isLiveStream,
-                onShowSpeedSelection = {
+                onPlaybackSpeedSelected = { speed ->
+                    viewModel.setPlaybackSpeed(speed)
+                    showSpeedDialog = false
                     resetAutoHideTimer()
-                    showSpeedDialog = true
+                    Toast.makeText(
+                        context,
+                        "播放速度：${PlayerPreferences.formatPlaybackSpeed(speed)}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onSpeedMenuVisibilityChange = { visible ->
+                    showSpeedDialog = visible
+                    if (visible) resetAutoHideTimer()
                 },
                 customSkipIntroSeconds = playerState.customSkipIntroSeconds,
                 showSkipIntroButton = !isLiveStream,
@@ -1155,22 +1166,6 @@ fun PlayerScreen(
                 pendingStreamingQualitySelection = null
                 showAudioTranscodingDialog = false
             }
-        )
-
-        PlaybackSpeedSelectionDialog(
-            isVisible = showSpeedDialog,
-            currentSpeed = playerState.playbackSpeed,
-            onSpeedSelected = { speed ->
-                viewModel.setPlaybackSpeed(speed)
-                showSpeedDialog = false
-                resetAutoHideTimer()
-                Toast.makeText(
-                    context,
-                    "播放速度：${PlayerPreferences.formatPlaybackSpeed(speed)}",
-                    Toast.LENGTH_SHORT
-                ).show()
-            },
-            onDismiss = { showSpeedDialog = false }
         )
 
         SkipIntroSelectionDialog(

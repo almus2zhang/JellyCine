@@ -51,6 +51,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -113,13 +115,21 @@ fun ControlsOverlay(
     onSendToDesktop: (() -> Unit)? = null,
     playbackSpeed: Float = 1.0f,
     showSpeedButton: Boolean = true,
-    onShowSpeedSelection: () -> Unit = {},
+    onPlaybackSpeedSelected: (Float) -> Unit = {},
+    onSpeedMenuVisibilityChange: (Boolean) -> Unit = {},
     customSkipIntroSeconds: Int = 0,
     showSkipIntroButton: Boolean = true,
     onShowSkipIntroSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var scrubPreviewProgress by remember { mutableStateOf<Float?>(null) }
+    var showSpeedStrip by remember { mutableStateOf(false) }
+    LaunchedEffect(showSpeedStrip) {
+        onSpeedMenuVisibilityChange(showSpeedStrip)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSpeedMenuVisibilityChange(false) }
+    }
     var currentClockText by remember {
         mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
     }
@@ -638,31 +648,84 @@ fun ControlsOverlay(
 
                         if (showSpeedButton) {
                             val isCustomSpeed = abs(playbackSpeed - 1.0f) > 0.001f
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        color = if (isCustomSpeed) {
-                                            Color(0xFF00A9D6).copy(alpha = 0.30f)
+                            val density = LocalDensity.current
+                            val popupYOffsetPx = with(density) { (-38).dp.roundToPx() }
+                            Box {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            color = when {
+                                                showSpeedStrip -> Color(0xFF00A9D6).copy(alpha = 0.40f)
+                                                isCustomSpeed -> Color(0xFF00A9D6).copy(alpha = 0.30f)
+                                                else -> Color.White.copy(alpha = 0.16f)
+                                            }
+                                        )
+                                        .clickable { showSpeedStrip = !showSpeedStrip }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isCustomSpeed) {
+                                            PlayerPreferences.formatPlaybackSpeed(playbackSpeed)
                                         } else {
-                                            Color.White.copy(alpha = 0.16f)
-                                        }
+                                            "倍速"
+                                        },
+                                        color = if (isCustomSpeed || showSpeedStrip) Color(0xFF7DD3FC) else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    .clickable(onClick = onShowSpeedSelection)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = if (isCustomSpeed) {
-                                        PlayerPreferences.formatPlaybackSpeed(playbackSpeed)
-                                    } else {
-                                        "倍速"
-                                    },
-                                    color = if (isCustomSpeed) Color(0xFF7DD3FC) else Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                }
+
+                                if (showSpeedStrip) {
+                                    Popup(
+                                        alignment = Alignment.BottomEnd,
+                                        offset = IntOffset(0, popupYOffsetPx),
+                                        onDismissRequest = { showSpeedStrip = false },
+                                        properties = PopupProperties(focusable = true)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xEB141418),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                            shadowElevation = 10.dp
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                PlayerPreferences.PLAYBACK_SPEED_OPTIONS.forEach { speedOption ->
+                                                    val isSelected = abs(speedOption - playbackSpeed) < 0.001f
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(
+                                                                if (isSelected) Color(0xFF00A9D6)
+                                                                else Color.Transparent
+                                                            )
+                                                            .clickable {
+                                                                showSpeedStrip = false
+                                                                onPlaybackSpeedSelected(speedOption)
+                                                            }
+                                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = PlayerPreferences.formatPlaybackSpeed(speedOption),
+                                                            color = if (isSelected) Color.Black else Color.White,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 

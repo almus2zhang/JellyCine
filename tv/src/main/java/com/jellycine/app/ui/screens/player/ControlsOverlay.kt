@@ -93,13 +93,21 @@ fun ControlsOverlay(
     onScrubStateChange: (Boolean) -> Unit = {},
     playbackSpeed: Float = 1.0f,
     showSpeedButton: Boolean = true,
-    onShowSpeedSelection: () -> Unit = {},
+    onPlaybackSpeedSelected: (Float) -> Unit = {},
+    onSpeedMenuVisibilityChange: (Boolean) -> Unit = {},
     customSkipIntroSeconds: Int = 0,
     showSkipIntroButton: Boolean = true,
     onShowSkipIntroSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val playPauseFocus = remember { FocusRequester() }
+    var showSpeedStrip by remember { mutableStateOf(false) }
+    LaunchedEffect(showSpeedStrip) {
+        onSpeedMenuVisibilityChange(showSpeedStrip)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSpeedMenuVisibilityChange(false) }
+    }
     var currentClockText by remember {
         mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
     }
@@ -269,6 +277,80 @@ fun ControlsOverlay(
                 .align(Alignment.BottomCenter),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            AnimatedVisibility(
+                visible = showSpeedButton && showSpeedStrip,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xEB141418),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    shadowElevation = 10.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerPreferences.PLAYBACK_SPEED_OPTIONS.forEach { speedOption ->
+                            val isSelected = abs(speedOption - playbackSpeed) < 0.001f
+                            val chipFocus = remember(speedOption) { FocusRequester() }
+                            var chipFocused by remember { mutableStateOf(false) }
+                            LaunchedEffect(showSpeedStrip, isSelected) {
+                                if (showSpeedStrip && isSelected) {
+                                    runCatching { chipFocus.requestFocus() }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .focusRequester(chipFocus)
+                                    .onFocusChanged { chipFocused = it.isFocused }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown) {
+                                            when (event.key) {
+                                                Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                                                    showSpeedStrip = false
+                                                    onPlaybackSpeedSelected(speedOption)
+                                                    true
+                                                }
+                                                Key.Back -> {
+                                                    showSpeedStrip = false
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        } else false
+                                    }
+                                    .focusable()
+                                    .background(
+                                        color = when {
+                                            isSelected -> Color(0xFF00A9D6)
+                                            chipFocused -> Color.White.copy(alpha = 0.22f)
+                                            else -> Color.Transparent
+                                        },
+                                        shape = RoundedCornerShape(999.dp)
+                                    )
+                                    .then(
+                                        if (chipFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(999.dp))
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = PlayerPreferences.formatPlaybackSpeed(speedOption),
+                                    color = if (isSelected) Color.Black else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -337,9 +419,9 @@ fun ControlsOverlay(
                         } else {
                             "倍速"
                         },
-                        isHighlighted = isCustomSpeed,
+                        isHighlighted = isCustomSpeed || showSpeedStrip,
                         highlightColor = Color(0xFF00A9D6),
-                        onClick = onShowSpeedSelection
+                        onClick = { showSpeedStrip = !showSpeedStrip }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }

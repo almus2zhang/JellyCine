@@ -900,7 +900,19 @@ fun PlayerScreen(
             onEnterPip = enterPip,
             onDeleteMedia = { showDeleteConfirmation = true },
             isLiveStream = isLiveStream,
-            onShowSpeedDialog = { showSpeedDialog = true },
+            onPlaybackSpeedSelected = { speed ->
+                viewModel.setPlaybackSpeed(speed)
+                showSpeedDialog = false
+                resetAutoHideTimer()
+                Toast.makeText(
+                    context,
+                    "播放速度：${PlayerPreferences.formatPlaybackSpeed(speed)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onSpeedMenuVisibilityChange = { visible ->
+                showSpeedDialog = visible
+            },
             onShowSkipIntroDialog = { showSkipIntroDialog = true }
         )
 

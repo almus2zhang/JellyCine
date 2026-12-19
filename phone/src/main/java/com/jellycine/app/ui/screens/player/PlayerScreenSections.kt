@@ -398,9 +398,10 @@ internal fun PlayerScreenEffects(
         uiStateProvider().controlsVisible,
         playerState.hasStartedPlayback,
         autoHideKey,
-        isScrubbing
+        isScrubbing,
+        showSpeedDialog
     ) {
-        if (uiStateProvider().controlsVisible && playerState.hasStartedPlayback && !isScrubbing) {
+        if (uiStateProvider().controlsVisible && playerState.hasStartedPlayback && !isScrubbing && !showSpeedDialog) {
             delay(3000L)
             onUiStateChange(uiStateProvider().copy(controlsVisible = false))
         }
@@ -439,7 +440,8 @@ internal fun BoxScope.PlayerOverlayHost(
     onEnterPip: () -> Unit = {},
     onDeleteMedia: () -> Unit = {},
     isLiveStream: Boolean = false,
-    onShowSpeedDialog: () -> Unit = {},
+    onPlaybackSpeedSelected: (Float) -> Unit = {},
+    onSpeedMenuVisibilityChange: (Boolean) -> Unit = {},
     onShowSkipIntroDialog: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -635,9 +637,13 @@ internal fun BoxScope.PlayerOverlayHost(
             },
             playbackSpeed = playerState.playbackSpeed,
             showSpeedButton = !isLiveStream,
-            onShowSpeedSelection = {
+            onPlaybackSpeedSelected = { speed ->
                 resetAutoHideTimer()
-                onShowSpeedDialog()
+                onPlaybackSpeedSelected(speed)
+            },
+            onSpeedMenuVisibilityChange = { visible ->
+                if (visible) resetAutoHideTimer()
+                onSpeedMenuVisibilityChange(visible)
             },
             customSkipIntroSeconds = playerState.customSkipIntroSeconds,
             showSkipIntroButton = !isLiveStream,
@@ -971,13 +977,6 @@ internal fun PlayerDialogsHost(
             )
         }
     }
-
-    PlaybackSpeedSelectionDialog(
-        isVisible = showSpeedDialog,
-        currentSpeed = playerState.playbackSpeed,
-        onSpeedSelected = onPlaybackSpeedSelected,
-        onDismiss = onDismissSpeedDialog
-    )
 
     SkipIntroDialog(
         isVisible = showSkipIntroDialog,
