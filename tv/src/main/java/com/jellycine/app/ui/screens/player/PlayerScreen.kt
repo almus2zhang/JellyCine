@@ -495,30 +495,37 @@ fun PlayerScreen(
         activeSkippableSegment,
         canWatchNextEpisode,
         isLiveStream,
+        playerState.hasStartedPlayback,
         playerState.creditsStartMs,
         playbackDuration,
         uiState.currentPosition
     ) {
-        val explicitCredits = activeSkippableSegment?.takeIf {
-            it.type == SkippableSegmentType.CREDITS
-        }
-        if (explicitCredits != null) {
-            explicitCredits
-        } else if (
-            canWatchNextEpisode &&
-            !isLiveStream &&
-            playerState.creditsStartMs == null &&
-            playbackDuration > 120_000L &&
-            uiState.currentPosition >= playbackDuration - 30_000L
-        ) {
-            SkippableSegmentAction(
-                type = SkippableSegmentType.CREDITS,
-                startMs = playbackDuration - 30_000L,
-                endMs = playbackDuration,
-                seekToMs = playbackDuration
-            )
-        } else {
+        if (!playerState.hasStartedPlayback || isLiveStream) {
             null
+        } else {
+            val explicitCredits = activeSkippableSegment?.takeIf {
+                it.type == SkippableSegmentType.CREDITS
+            }
+            val hasValidServerCredits = playerState.creditsStartMs != null &&
+                playbackDuration > 60_000L &&
+                playerState.creditsStartMs!! >= (playbackDuration * 0.65).toLong()
+            if (explicitCredits != null) {
+                explicitCredits
+            } else if (
+                canWatchNextEpisode &&
+                !hasValidServerCredits &&
+                playbackDuration > 120_000L &&
+                uiState.currentPosition >= playbackDuration - 30_000L
+            ) {
+                SkippableSegmentAction(
+                    type = SkippableSegmentType.CREDITS,
+                    startMs = playbackDuration - 30_000L,
+                    endMs = playbackDuration,
+                    seekToMs = playbackDuration
+                )
+            } else {
+                null
+            }
         }
     }
     var nextEpisodeButtonProgress by remember(

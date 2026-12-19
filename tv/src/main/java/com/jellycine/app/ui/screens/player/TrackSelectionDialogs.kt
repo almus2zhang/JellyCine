@@ -117,7 +117,7 @@ fun SkipIntroSelectionDialog(
     val presets = PlayerPreferences.SKIP_INTRO_PRESET_SECONDS
 
     TvSidePanel(
-        title = "跳过片头",
+        title = "片头设置",
         icon = Icons.Filled.FastForward,
         accentColor = accentColor,
         trackCount = presets.size,

@@ -178,7 +178,7 @@ fun SkipIntroDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         DialogHeader(
-                            title = "跳过片头",
+                            title = "片头设置",
                             helperText = when {
                                 currentSkipSeconds > 0 ->
                                     "当前已设为 ${PlayerPreferences.formatSkipIntroDuration(currentSkipSeconds)}，本剧后续剧集自动跳过"

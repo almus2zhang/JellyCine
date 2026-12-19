@@ -33,6 +33,11 @@ private fun candidateSegment(
     durationMs: Long
 ): SkippableSegmentAction? {
     val segmentStartMs = startMs ?: return null
+    if (type == SkippableSegmentType.CREDITS) {
+        if (durationMs <= 60_000L) return null
+        val minCreditsStartMs = (durationMs * 0.65).toLong()
+        if (segmentStartMs < minCreditsStartMs) return null
+    }
     val boundedDurationMs = durationMs.takeIf { it > segmentStartMs }
     val segmentEndMs = endMs ?: boundedDurationMs ?: Long.MAX_VALUE
     if (segmentEndMs <= segmentStartMs) return null

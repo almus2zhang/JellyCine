@@ -619,15 +619,15 @@ fun ControlsOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.FastForward,
-                                    contentDescription = "跳过片头",
+                                    contentDescription = "片头设置",
                                     tint = if (skipIntroActive) Color(0xFF6EE7B7) else Color.White,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = if (skipIntroActive) {
-                                        "片头 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
+                                        "片头设置 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
                                     } else {
-                                        "跳过片头"
+                                        "片头设置"
                                     },
                                     color = if (skipIntroActive) Color(0xFF6EE7B7) else Color.White,
                                     fontSize = 12.sp,

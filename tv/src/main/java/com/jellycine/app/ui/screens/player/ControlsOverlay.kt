@@ -319,9 +319,9 @@ fun ControlsOverlay(
                     val skipIntroActive = customSkipIntroSeconds > 0
                     TvTextActionButton(
                         text = if (skipIntroActive) {
-                            "片头 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
+                            "片头设置 ${PlayerPreferences.formatSkipIntroDuration(customSkipIntroSeconds)}"
                         } else {
-                            "跳过片头"
+                            "片头设置"
                         },
                         isHighlighted = skipIntroActive,
                         highlightColor = Color(0xFF10B981),
